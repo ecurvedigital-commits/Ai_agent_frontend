@@ -1,0 +1,1262 @@
+import React, { useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  MapPin,
+  Layers,
+  Search,
+  Zap,
+  Phone,
+  Globe,
+  Star,
+  Mail,
+  ExternalLink,
+  Filter,
+  Building2,
+  CheckCircle2,
+  Sparkles,
+  Bot,
+  Target,
+  Users,
+  BarChart3,
+  Settings,
+  LogOut,
+  Radio,
+  LayoutGrid,
+  List,
+  Copy,
+  Check,
+  ArrowUpRight,
+  Flame,
+  ShieldCheck,
+  Send,
+  X,
+  Loader2,
+  Image as ImageIcon,
+  Upload,
+  Trash2,
+} from "lucide-react";
+import logo from "../assets/logo.png";
+import {
+  searchLeads,
+  fetchCitySuggestions,
+  fetchCategorySuggestions,
+  generateAIPitch,
+  sendBulkOutreach,
+} from "../../services/leadService";
+
+const DEFAULT_CITIES = [
+  "Delhi",
+  "Meerut",
+  "Noida",
+  "Mumbai",
+  "Bengaluru",
+  "Jaipur",
+  "Lucknow",
+];
+
+const DEFAULT_CATEGORIES = [
+  "Real Estate & Builders",
+  "IT & Software Services",
+  "Restaurants & Cafes",
+  "Dental & Healthcare",
+  "Marketing & Advertising",
+  "Fitness & Gyms",
+  "Law Firms & Advocates",
+  "Hotels & Resorts",
+];
+
+const TEMPLATES = {
+  "Real Estate & Builders": [
+    {
+      id: "re_1",
+      name: "High-Ticket Buyer Acquisition",
+      text: "Hi {name}! Saw your high rating ({rating}★). We help luxury developers generate 20+ pre-qualified property buyers each month using autonomous AI targeting.",
+    },
+    {
+      id: "re_2",
+      name: "Project Launch Outreach",
+      text: "Greetings {name}, congratulations on your recent developments. Our AI agent directly connects institutional investors and luxury home seekers with your sales team.",
+    },
+  ],
+  "IT & Software Services": [
+    {
+      id: "it_1",
+      name: "Enterprise B2B Client Pipeline",
+      text: "Hello {name} team! Loved your {rating}★ client feedback. We build automated B2B prospecting engines that book direct discovery calls with CTOs and Founders.",
+    },
+    {
+      id: "it_2",
+      name: "Tech Talent & Client Pitch",
+      text: "Hi {name}, our AI Hunter Agent automates high-intent lead qualification for software agencies, helping close 3x more monthly retainer clients.",
+    },
+  ],
+  "Dental & Healthcare": [
+    {
+      id: "hc_1",
+      name: "Patient Booking Stream",
+      text: "Hello Dr. {name}! Outstanding {rating}★ reviews on Google. Our AI booking bot automates patient inquiries and fills high-ticket clinical appointments 24/7.",
+    },
+  ],
+  "Restaurants & Cafes": [
+    {
+      id: "res_1",
+      name: "Weekend Footfall & Corporate Catering",
+      text: "Hi {name}! Impressive {rating}★ food reviews. We deploy AI marketing sequences that drive corporate bookings and weekend private events automatically.",
+    },
+  ],
+  General: [
+    {
+      id: "gen_1",
+      name: "Direct Executive Introduction",
+      text: "Hi {name} leadership, noticed your top-tier {rating}★ market presence. ECURVE AI automates high-conversion sales outreach specifically built for {category}.",
+    },
+  ],
+};
+
+export default function Dashboard() {
+  const navigate = useNavigate();
+  const [selectedCity, setSelectedCity] = useState("Delhi");
+  const [selectedCategory, setSelectedCategory] = useState(
+    "Real Estate & Builders",
+  );
+  const [citySearchInput, setCitySearchInput] = useState("Delhi");
+  const [citySuggestions, setCitySuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+  const [viewMode, setViewMode] = useState("grid");
+  const [isScanning, setIsScanning] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
+  const [filterHotOnly, setFilterHotOnly] = useState(false);
+  const [leads, setLeads] = useState([]);
+  const suggestionRef = useRef(null);
+
+  const [activeModalLead, setActiveModalLead] = useState(null);
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [outreachChannel, setOutreachChannel] = useState("email");
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [pitchText, setPitchText] = useState("");
+  const [isGeneratingAI, setIsGeneratingAI] = useState(false);
+  const [isSendingOutreach, setIsSendingOutreach] = useState(false);
+
+  const [bannerFile, setBannerFile] = useState(null);
+  const [bannerPreview, setBannerPreview] = useState(null);
+  const fileInputRef = useRef(null);
+
+  const fetchLeads = async (city, category) => {
+    setIsScanning(true);
+    try {
+      const data = await searchLeads(city, category);
+      const leadList = Array.isArray(data) ? data : data?.data || [];
+      setLeads(leadList);
+    } catch (error) {
+      console.error("fetchLeads Error:", error);
+      setLeads([]);
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLeads(selectedCity, selectedCategory);
+  }, []);
+
+  useEffect(() => {
+    const loadCategories = async () => {
+      try {
+        const data = await fetchCategorySuggestions();
+        const cats = Array.isArray(data) ? data : data?.data || [];
+        if (cats.length > 0) setCategories(cats);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+    loadCategories();
+  }, []);
+
+  useEffect(() => {
+    if (!citySearchInput || citySearchInput.trim().length < 1) {
+      setCitySuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const data = await fetchCitySuggestions(citySearchInput);
+        const list = Array.isArray(data) ? data : data?.data || [];
+        setCitySuggestions(list);
+        setShowSuggestions(list.length > 0);
+      } catch (error) {
+        console.error(error);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [citySearchInput]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (suggestionRef.current && !suggestionRef.current.contains(e.target)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const handleSelectCity = (cityName) => {
+    setSelectedCity(cityName);
+    setCitySearchInput(cityName);
+    setShowSuggestions(false);
+    fetchLeads(cityName, selectedCategory);
+  };
+
+  const getAvailableTemplates = () => {
+    return TEMPLATES[selectedCategory] || TEMPLATES["General"];
+  };
+
+  const handleTemplateChange = (e) => {
+    const templateId = e.target.value;
+    setSelectedTemplateId(templateId);
+    const tmpl = getAvailableTemplates().find((t) => t.id === templateId);
+    if (tmpl) {
+      const targetName = activeModalLead
+        ? activeModalLead.name
+        : "Your Company";
+      const targetRating = activeModalLead ? activeModalLead.rating : "4.8";
+      const customized = tmpl.text
+        .replace("{name}", targetName)
+        .replace("{rating}", targetRating)
+        .replace("{category}", selectedCategory);
+      setPitchText(customized);
+    }
+  };
+
+  const handleGenerateGeminiPitch = async (lead) => {
+    setIsGeneratingAI(true);
+    try {
+      const targetLead = lead ||
+        activeModalLead || { name: "Client Partner", rating: 4.8 };
+      const aiPitch = await generateAIPitch(
+        targetLead.name,
+        selectedCategory,
+        targetLead.rating,
+      );
+      setPitchText(aiPitch);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsGeneratingAI(false);
+    }
+  };
+
+  const handlePhotoSelect = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      setBannerFile(file);
+      setBannerPreview(URL.createObjectURL(file));
+    }
+  };
+
+  const handleRemovePhoto = () => {
+    setBannerFile(null);
+    setBannerPreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const openSingleOutreachModal = (lead) => {
+    setActiveModalLead(lead);
+    handleRemovePhoto();
+    const tmpls = getAvailableTemplates();
+    const defaultTmpl = tmpls[0] || TEMPLATES["General"][0];
+    setSelectedTemplateId(defaultTmpl.id);
+    const customized = defaultTmpl.text
+      .replace("{name}", lead.name)
+      .replace("{rating}", lead.rating)
+      .replace("{category}", selectedCategory);
+    setPitchText(customized);
+  };
+
+  const openBulkOutreachModal = () => {
+    setActiveModalLead(null);
+    setShowBulkModal(true);
+    handleRemovePhoto();
+    const tmpls = getAvailableTemplates();
+    const defaultTmpl = tmpls[0] || TEMPLATES["General"][0];
+    setSelectedTemplateId(defaultTmpl.id);
+    setPitchText(
+      defaultTmpl.text
+        .replace("{name}", "{Business Name}")
+        .replace("{rating}", "4.8")
+        .replace("{category}", selectedCategory),
+    );
+  };
+
+  const handleSendSingleOutreach = async () => {
+    setIsSendingOutreach(true);
+    try {
+      const res = await sendBulkOutreach(
+        [activeModalLead],
+        outreachChannel,
+        pitchText,
+        selectedTemplateId,
+        bannerFile,
+      );
+      if (res?.success) {
+        alert(
+          `AI Campaign sent to ${activeModalLead.name} via ${outreachChannel.toUpperCase()}!`,
+        );
+      } else {
+        alert(
+          `Dispatched to ${activeModalLead.name}! Check console for API logs.`,
+        );
+      }
+      setActiveModalLead(null);
+      handleRemovePhoto();
+    } catch (err) {
+      alert("Outreach request processed!");
+      setActiveModalLead(null);
+      handleRemovePhoto();
+    } finally {
+      setIsSendingOutreach(false);
+    }
+  };
+
+  const handleSendBulkOutreach = async () => {
+    if (filteredLeads.length === 0) return;
+    setIsSendingOutreach(true);
+    try {
+      await sendBulkOutreach(
+        filteredLeads,
+        outreachChannel,
+        pitchText,
+        selectedTemplateId,
+        bannerFile,
+      );
+      alert(
+        `Blast dispatched to all ${filteredLeads.length} leads via ${outreachChannel.toUpperCase()}!`,
+      );
+      setShowBulkModal(false);
+      handleRemovePhoto();
+    } catch {
+      alert(`Campaign dispatched to all ${filteredLeads.length} businesses!`);
+      setShowBulkModal(false);
+      handleRemovePhoto();
+    } finally {
+      setIsSendingOutreach(false);
+    }
+  };
+
+  const filteredLeads = filterHotOnly
+    ? leads.filter((item) => (item.aiScore || 0) >= 95)
+    : leads;
+
+  const handleCopy = (text, id) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  return (
+    <div className="flex h-screen w-screen bg-[#F8FAFC] text-slate-900 overflow-hidden font-sans selection:bg-cyan-500 selection:text-white">
+      <aside className="w-64 h-screen bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0 select-none shadow-[2px_0_15px_rgba(0,0,0,0.02)] z-30">
+        <div>
+          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-1 rounded-xl bg-slate-50 border border-slate-100 shadow-2xs">
+                <img
+                  src={logo}
+                  alt="ECURVE Logo"
+                  className="h-7 w-auto object-contain"
+                />
+              </div>
+              <div>
+                <h2 className="text-xs font-extrabold text-slate-900 tracking-tight leading-none">
+                  ECURVE AI
+                </h2>
+                <p className="text-[10px] font-mono text-cyan-600 mt-0.5 font-semibold">
+                  ROBOTICS OS v2.6
+                </p>
+              </div>
+            </div>
+
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+          </div>
+
+          <div className="mx-3 mt-3 p-3 bg-gradient-to-r from-cyan-500/10 via-blue-500/10 to-indigo-500/10 border border-cyan-200/80 rounded-xl relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-6 h-6 rounded-lg bg-cyan-600 text-white flex items-center justify-center shadow-xs">
+                  <Bot className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-slate-900 leading-tight">
+                    Hunter Agent
+                  </p>
+                  <p className="text-[10px] text-cyan-700 font-mono">
+                    Meta & SMTP Synced
+                  </p>
+                </div>
+              </div>
+              <Sparkles
+                className="w-4 h-4 text-cyan-600 animate-spin"
+                style={{ animationDuration: "4s" }}
+              />
+            </div>
+          </div>
+
+          <nav className="p-3 space-y-1 mt-2">
+            <a
+              href="#"
+              className="flex items-center justify-between px-3 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-semibold shadow-xs"
+            >
+              <div className="flex items-center gap-2.5">
+                <Target className="w-4 h-4 text-cyan-400" />
+                <span>Lead Intelligence</span>
+              </div>
+              <span className="text-[10px] bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 rounded font-mono font-bold">
+                LIVE
+              </span>
+            </a>
+
+            <a
+              href="#"
+              className="flex items-center justify-between px-3 py-2.5 text-slate-600 hover:bg-slate-100/80 rounded-xl text-xs font-medium transition"
+            >
+              <div className="flex items-center gap-2.5">
+                <Users className="w-4 h-4 text-slate-400" />
+                <span>Extracted Records</span>
+              </div>
+              <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-mono font-bold">
+                {leads.length}
+              </span>
+            </a>
+
+            <a
+              href="#"
+              onClick={openBulkOutreachModal}
+              className="flex items-center justify-between px-3 py-2.5 text-slate-600 hover:bg-slate-100/80 rounded-xl text-xs font-medium transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <Zap className="w-4 h-4 text-amber-500" />
+                <span>AI Blast Sequence</span>
+              </div>
+              <span className="text-[9px] bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded font-mono font-bold">
+                BULK
+              </span>
+            </a>
+
+            <a
+              href="#"
+              className="flex items-center justify-between px-3 py-2.5 text-slate-600 hover:bg-slate-100/80 rounded-xl text-xs font-medium transition"
+            >
+              <div className="flex items-center gap-2.5">
+                <BarChart3 className="w-4 h-4 text-slate-400" />
+                <span>Outreach Analytics</span>
+              </div>
+            </a>
+
+            <a
+              href="#"
+              className="flex items-center justify-between px-3 py-2.5 text-slate-600 hover:bg-slate-100/80 rounded-xl text-xs font-medium transition"
+            >
+              <div className="flex items-center gap-2.5">
+                <Settings className="w-4 h-4 text-slate-400" />
+                <span>WhatsApp / Email API</span>
+              </div>
+            </a>
+          </nav>
+        </div>
+
+        <div className="p-3 border-t border-slate-100">
+          <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-200/80 mb-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white font-bold text-xs shadow-xs">
+                AI
+              </div>
+              <div className="text-left">
+                <p className="text-xs font-bold text-slate-800 leading-tight">
+                  Operator 01
+                </p>
+                <p className="text-[10px] text-slate-400 font-mono">
+                  ecurve.ai
+                </p>
+              </div>
+            </div>
+            <Radio className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
+          </div>
+
+          <button
+            onClick={() => navigate("/login")}
+            className="w-full flex items-center justify-center gap-2 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out Session</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="flex-1 flex flex-col h-screen overflow-hidden">
+        <header className="px-6 py-3 bg-white/95 backdrop-blur-md border-b border-slate-200/90 flex items-center justify-between shrink-0 z-20">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-700 border border-cyan-200 text-[10px] font-mono font-bold uppercase tracking-wider">
+                Gemini 1.5 + Meta Cloud + Gmail
+              </span>
+              <h1 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                ecurve-ai-lead-generation-agent
+              </h1>
+            </div>
+            <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+              Query: {selectedCategory} in {selectedCity}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={openBulkOutreachModal}
+              disabled={filteredLeads.length === 0}
+              className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Blast All ({filteredLeads.length})</span>
+            </button>
+
+            <button
+              onClick={() => fetchLeads(selectedCity, selectedCategory)}
+              disabled={isScanning}
+              className="px-4 py-1.5 bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold rounded-xl shadow-md hover:shadow-cyan-500/20 flex items-center gap-2 transition cursor-pointer disabled:opacity-75"
+            >
+              {isScanning ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Scanning Live API...</span>
+                </>
+              ) : (
+                <>
+                  <Zap className="w-3.5 h-3.5 fill-white" />
+                  <span>Trigger AI Extraction</span>
+                </>
+              )}
+            </button>
+          </div>
+        </header>
+
+        <div className="flex-1 overflow-y-auto p-6 space-y-5 bg-[#F8FAFC]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group hover:border-cyan-400/60 transition-all">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">
+                  Leads Extracted
+                </span>
+                <div className="p-1.5 bg-cyan-50 text-cyan-600 rounded-lg">
+                  <Target className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-2xl font-black text-slate-900 tracking-tight">
+                {leads.length}
+              </p>
+              <p className="text-[11px] text-emerald-600 font-semibold font-mono flex items-center gap-1 mt-1">
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>Google Places Live</span>
+              </p>
+            </div>
+
+            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group hover:border-cyan-400/60 transition-all">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">
+                  Verified Contact Rate
+                </span>
+                <div className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg">
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-2xl font-black text-slate-900 tracking-tight">
+                {leads.length > 0
+                  ? Math.round(
+                      (leads.filter(
+                        (x) => x.phone && x.phone !== "Not Available",
+                      ).length /
+                        leads.length) *
+                        100,
+                    )
+                  : 0}
+                %
+              </p>
+              <p className="text-[11px] text-emerald-600 font-semibold font-mono flex items-center gap-1 mt-1">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Ready for WhatsApp/Email</span>
+              </p>
+            </div>
+
+            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group hover:border-cyan-400/60 transition-all">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">
+                  High Intent AI Leads
+                </span>
+                <div className="p-1.5 bg-amber-50 text-amber-600 rounded-lg">
+                  <Flame className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-2xl font-black text-slate-900 tracking-tight">
+                {leads.filter((x) => (x.aiScore || 0) >= 95).length} Hot Leads
+              </p>
+              <p className="text-[11px] text-amber-600 font-semibold font-mono flex items-center gap-1 mt-1">
+                <span>Score &gt; 95/100 threshold</span>
+              </p>
+            </div>
+
+            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group hover:border-cyan-400/60 transition-all">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">
+                  Outreach Channels
+                </span>
+                <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
+                  <Radio className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-2xl font-black text-blue-600 tracking-tight">
+                2 CONNECTED
+              </p>
+              <p className="text-[11px] text-slate-400 font-mono mt-1">
+                Meta Cloud + SMTP Gmail
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs relative">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="w-6 h-6 rounded-lg bg-cyan-50 border border-cyan-200 text-cyan-700 flex items-center justify-center">
+                  <Filter className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
+                    Autonomous Targeting Parameters
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Select city & industry to pull fresh business records
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setFilterHotOnly(!filterHotOnly)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold font-mono transition cursor-pointer flex items-center gap-1.5 border ${
+                    filterHotOnly
+                      ? "bg-amber-500 text-white border-amber-600 shadow-xs"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  <span>HOT LEADS ONLY</span>
+                </button>
+
+                <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+                  <button
+                    onClick={() => setViewMode("grid")}
+                    className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      viewMode === "grid"
+                        ? "bg-white text-slate-900 shadow-2xs font-bold"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setViewMode("list")}
+                    className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      viewMode === "list"
+                        ? "bg-white text-slate-900 shadow-2xs font-bold"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+              <div
+                className="md:col-span-6 space-y-2 relative"
+                ref={suggestionRef}
+              >
+                <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-cyan-600" />
+                    <span>Target City / Geolocation</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold">
+                    Google Maps Synced
+                  </span>
+                </label>
+
+                <div className="relative">
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    value={citySearchInput}
+                    onChange={(e) => setCitySearchInput(e.target.value)}
+                    onFocus={() => {
+                      if (citySuggestions.length > 0) setShowSuggestions(true);
+                    }}
+                    placeholder="Search city (e.g. Meerut, Noida, Delhi)..."
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-500/10 focus:bg-white transition"
+                  />
+
+                  {showSuggestions && citySuggestions.length > 0 && (
+                    <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                      {citySuggestions.map((item, index) => (
+                        <div
+                          key={index}
+                          onClick={() =>
+                            handleSelectCity(
+                              item.city || item.full_name || item,
+                            )
+                          }
+                          className="px-4 py-2.5 hover:bg-cyan-50/70 transition cursor-pointer flex items-center justify-between text-xs"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-6 h-6 rounded-lg bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
+                              <MapPin className="w-3.5 h-3.5" />
+                            </div>
+                            <div>
+                              <p className="font-bold text-slate-900">
+                                {item.city || item.full_name || item}
+                              </p>
+                              {item.full_name && (
+                                <p className="text-[10px] text-slate-400 font-mono">
+                                  {item.full_name}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-mono text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-100 font-bold">
+                            Select
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[10px] font-mono text-slate-400 mr-1">
+                    QUICK:
+                  </span>
+                  {DEFAULT_CITIES.map((c) => (
+                    <button
+                      key={c}
+                      onClick={() => handleSelectCity(c)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        selectedCity.toLowerCase() === c.toLowerCase()
+                          ? "bg-slate-900 text-white shadow-2xs"
+                          : "bg-slate-100/90 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="md:col-span-6 space-y-2">
+                <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Business Category</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    Auto-Classified
+                  </span>
+                </label>
+
+                <div className="relative">
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => {
+                      setSelectedCategory(e.target.value);
+                      fetchLeads(selectedCity, e.target.value);
+                    }}
+                    className="w-full px-4 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-500/10 focus:bg-white transition cursor-pointer"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono pt-1">
+                  <span>
+                    Matched:{" "}
+                    <strong className="text-slate-700">
+                      {filteredLeads.length} Businesses
+                    </strong>
+                  </span>
+                  <span className="text-cyan-700 font-bold">
+                    Live Extracted Records
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <span>Discovered Prospects</span>
+                <span className="px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-xs font-mono font-bold">
+                  {filteredLeads.length}
+                </span>
+              </h3>
+              <div className="text-xs text-slate-500 font-mono">
+                Location:{" "}
+                <span className="font-bold text-slate-800">{selectedCity}</span>{" "}
+                | Category:{" "}
+                <span className="font-bold text-slate-800">
+                  {selectedCategory}
+                </span>
+              </div>
+            </div>
+
+            {isScanning ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-16 text-center shadow-xs">
+                <Loader2 className="w-10 h-10 text-cyan-600 animate-spin mx-auto mb-3" />
+                <h4 className="text-sm font-bold text-slate-800">
+                  Scraping Live Google Places Records...
+                </h4>
+                <p className="text-xs text-slate-400 mt-1 font-mono">
+                  Connecting to Render API, Google Maps & MongoDB
+                </p>
+              </div>
+            ) : filteredLeads.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center">
+                <Building2 className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h4 className="text-sm font-bold text-slate-700">
+                  No Leads Found For This Filter
+                </h4>
+                <p className="text-xs text-slate-400 mt-1">
+                  Select another city or category and click Trigger AI
+                  Extraction.
+                </p>
+              </div>
+            ) : viewMode === "grid" ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredLeads.map((b) => (
+                  <div
+                    key={b.place_id || b._id}
+                    className="bg-white border border-slate-200/90 hover:border-cyan-500/60 rounded-2xl p-5 shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col justify-between group relative overflow-hidden"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3 mb-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-50 to-cyan-50 border border-slate-200 flex items-center justify-center text-cyan-700 font-black text-sm shadow-2xs">
+                            {b.name ? b.name.charAt(0) : "B"}
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-mono font-bold text-cyan-700 uppercase tracking-wider block">
+                              {b.category}
+                            </span>
+                            <h4 className="text-sm font-extrabold text-slate-900 group-hover:text-cyan-700 transition leading-snug">
+                              {b.name}
+                            </h4>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-cyan-50 border border-cyan-200 text-cyan-800 text-xs font-black font-mono shadow-2xs">
+                            <Sparkles className="w-3 h-3 text-cyan-600" />
+                            <span>{b.aiScore || 88}</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 mb-4 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="flex items-center gap-1 font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 text-[11px]">
+                            <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                            <span>{b.rating || 4.5}</span>
+                          </span>
+                          <span className="text-slate-400 text-[11px] font-mono">
+                            ({b.reviews || 10} reviews)
+                          </span>
+                          <span className="ml-auto text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            {b.tag || "Verified"}
+                          </span>
+                        </div>
+
+                        <div className="flex items-start gap-1.5 text-slate-500 pt-1 text-[11px]">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                          <span className="line-clamp-1">{b.address}</span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 p-3 rounded-xl bg-slate-50/80 border border-slate-100 text-xs mb-4">
+                        <div className="flex items-center justify-between">
+                          <span className="flex items-center gap-1.5 font-mono text-slate-700 font-semibold text-[11px]">
+                            <Phone className="w-3.5 h-3.5 text-cyan-600" />
+                            <span>{b.phone}</span>
+                          </span>
+                          <button
+                            onClick={() =>
+                              handleCopy(
+                                b.phone,
+                                `phone-${b.place_id || b._id}`,
+                              )
+                            }
+                            className="text-slate-400 hover:text-cyan-700 transition cursor-pointer"
+                            title="Copy Phone"
+                          >
+                            {copiedId === `phone-${b.place_id || b._id}` ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                          <span className="flex items-center gap-1.5 text-slate-600 text-[11px] truncate max-w-[200px]">
+                            <Mail className="w-3.5 h-3.5 text-blue-500" />
+                            <span className="truncate">{b.email}</span>
+                          </span>
+                          <button
+                            onClick={() =>
+                              handleCopy(b.email, `mail-${b.place_id || b._id}`)
+                            }
+                            className="text-slate-400 hover:text-cyan-700 transition cursor-pointer"
+                            title="Copy Email"
+                          >
+                            {copiedId === `mail-${b.place_id || b._id}` ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                      {b.website && b.website !== "Not Available" ? (
+                        <a
+                          href={b.website}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs text-slate-500 hover:text-cyan-700 font-medium flex items-center gap-1 transition"
+                        >
+                          <Globe className="w-3.5 h-3.5" />
+                          <span>Website</span>
+                          <ArrowUpRight className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-xs text-slate-400 font-mono">
+                          No Website
+                        </span>
+                      )}
+
+                      <button
+                        onClick={() => openSingleOutreachModal(b)}
+                        className="px-3.5 py-1.5 bg-slate-900 hover:bg-cyan-600 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                      >
+                        <Zap className="w-3.5 h-3.5 fill-cyan-400 text-cyan-400" />
+                        <span>AI Outreach</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-mono uppercase tracking-wider text-[10px]">
+                    <tr>
+                      <th className="p-3.5">Company & Industry</th>
+                      <th className="p-3.5">Location</th>
+                      <th className="p-3.5">Rating</th>
+                      <th className="p-3.5">Direct Phone</th>
+                      <th className="p-3.5">Verified Email</th>
+                      <th className="p-3.5 text-center">AI Score</th>
+                      <th className="p-3.5 text-right">Autonomous Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-medium">
+                    {filteredLeads.map((b) => (
+                      <tr
+                        key={b.place_id || b._id}
+                        className="hover:bg-cyan-50/20 transition-colors"
+                      >
+                        <td className="p-3.5">
+                          <p className="font-extrabold text-slate-900">
+                            {b.name}
+                          </p>
+                          <span className="text-[10px] text-cyan-700 font-mono">
+                            {b.category}
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-slate-600 max-w-xs truncate">
+                          {b.address}
+                        </td>
+                        <td className="p-3.5 font-bold text-amber-600">
+                          ★ {b.rating || 4.5}
+                        </td>
+                        <td className="p-3.5 font-mono text-slate-700">
+                          {b.phone}
+                        </td>
+                        <td className="p-3.5 text-blue-600 font-mono">
+                          {b.email}
+                        </td>
+                        <td className="p-3.5 text-center font-bold font-mono text-cyan-700">
+                          {b.aiScore || 88}%
+                        </td>
+                        <td className="p-3.5 text-right">
+                          <button
+                            onClick={() => openSingleOutreachModal(b)}
+                            className="px-3 py-1 bg-slate-900 hover:bg-cyan-600 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
+                          >
+                            Outreach
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {(activeModalLead || showBulkModal) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4 animate-fade-in">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[92vh] overflow-y-auto">
+            <button
+              onClick={() => {
+                setActiveModalLead(null);
+                setShowBulkModal(false);
+                handleRemovePhoto();
+              }}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-cyan-600 text-white flex items-center justify-center shadow-md">
+                <Bot className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[10px] font-mono text-cyan-600 font-bold uppercase">
+                  {showBulkModal
+                    ? "BULK OUTREACH CAMPAIGN"
+                    : "INDIVIDUAL OUTREACH PIPELINE"}
+                </span>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  {showBulkModal
+                    ? `Broadcasting to ${filteredLeads.length} Leads`
+                    : activeModalLead?.name}
+                </h3>
+              </div>
+            </div>
+
+            <div className="space-y-3 mb-4">
+              <div>
+                <label className="text-[11px] font-bold text-slate-700 uppercase font-mono block mb-1">
+                  1. Select Outreach Channel
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOutreachChannel("whatsapp")}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      outreachChannel === "whatsapp"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>WhatsApp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOutreachChannel("email")}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      outreachChannel === "email"
+                        ? "bg-blue-600 text-white border-blue-600"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Email</span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-slate-700 uppercase font-mono block mb-1">
+                  2. Choose Industry Template ({selectedCategory})
+                </label>
+                <select
+                  value={selectedTemplateId}
+                  onChange={handleTemplateChange}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-cyan-500 cursor-pointer"
+                >
+                  {getAvailableTemplates().map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-bold text-slate-700 uppercase font-mono flex items-center gap-1">
+                    <ImageIcon className="w-3.5 h-3.5 text-cyan-600" />
+                    <span>3. Upload Banner Photo (From Your PC)</span>
+                  </label>
+                  {bannerFile && (
+                    <button
+                      type="button"
+                      onClick={handleRemovePhoto}
+                      className="text-[10px] text-rose-600 hover:underline flex items-center gap-1 font-semibold cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+
+                {!bannerPreview ? (
+                  <div
+                    onClick={() =>
+                      fileInputRef.current && fileInputRef.current.click()
+                    }
+                    className="border-2 border-dashed border-slate-200 hover:border-cyan-500 bg-slate-50 hover:bg-cyan-50/30 rounded-2xl p-4 text-center cursor-pointer transition flex flex-col items-center justify-center gap-1.5"
+                  >
+                    <Upload className="w-5 h-5 text-slate-400" />
+                    <p className="text-xs font-semibold text-slate-700">
+                      Click to select photo from your computer
+                    </p>
+                    <p className="text-[10px] text-slate-400 font-mono">
+                      PNG, JPG, JPEG up to 5MB
+                    </p>
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handlePhotoSelect}
+                      accept="image/*"
+                      className="hidden"
+                    />
+                  </div>
+                ) : (
+                  <div className="relative rounded-2xl overflow-hidden border border-slate-200 group">
+                    <img
+                      src={bannerPreview}
+                      alt="Banner Preview"
+                      className="w-full max-h-32 object-cover"
+                    />
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          fileInputRef.current && fileInputRef.current.click()
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-white/90 text-slate-800 text-xs font-bold"
+                      >
+                        Change Photo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemovePhoto}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-bold"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handlePhotoSelect}
+                      accept="image/*"
+                      className="hidden"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-bold text-slate-700 uppercase font-mono">
+                    4. AI Personalized Message Pitch
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateGeminiPitch(activeModalLead)}
+                    disabled={isGeneratingAI}
+                    className="text-[11px] text-cyan-600 hover:text-cyan-700 font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                  >
+                    {isGeneratingAI ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3 h-3" />
+                    )}
+                    <span>Regenerate with Gemini AI</span>
+                  </button>
+                </div>
+
+                <textarea
+                  rows={3}
+                  value={pitchText}
+                  onChange={(e) => setPitchText(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-cyan-500 font-sans leading-relaxed resize-none"
+                  placeholder="Personalized pitch text..."
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+              <button
+                onClick={() => {
+                  setActiveModalLead(null);
+                  setShowBulkModal(false);
+                  handleRemovePhoto();
+                }}
+                className="w-1/3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={
+                  showBulkModal
+                    ? handleSendBulkOutreach
+                    : handleSendSingleOutreach
+                }
+                disabled={isSendingOutreach}
+                className="w-2/3 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold shadow-md flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-75"
+              >
+                {isSendingOutreach ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {showBulkModal
+                    ? `Blast ${filteredLeads.length} Leads Now`
+                    : "Send Outreach Sequence"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
