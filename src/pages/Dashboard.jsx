@@ -9,22 +9,6 @@ import {
   Globe,
   Star,
   Mail,
-  ExternalLink,
-  Filter,
-  Building2,
-  CheckCircle2,
-  Sparkles,
-  Bot,
-  Target,
-  Users,
-  BarChart3,
-  Settings,
-  LogOut,
-  Radio,
-  LayoutGrid,
-  List,
-  Copy,
-  Check,
   ArrowUpRight,
   Flame,
   ShieldCheck,
@@ -35,6 +19,21 @@ import {
   Upload,
   Trash2,
   ChevronDown,
+  Target,
+  Users,
+  BarChart3,
+  Settings,
+  LogOut,
+  Radio,
+  LayoutGrid,
+  List,
+  Copy,
+  Check,
+  CheckCircle2,
+  Bot,
+  Sparkles,
+  Filter,
+  Building2,
 } from "lucide-react";
 import logo from "../assets/logo.png";
 import {
@@ -130,9 +129,7 @@ export default function Dashboard() {
   const [filterHotOnly, setFilterHotOnly] = useState(false);
   const [leads, setLeads] = useState([]);
 
-  // 👈 PAGINATION STATES ADDED HERE
   const [visibleCount, setVisibleCount] = useState(20);
-
   const suggestionRef = useRef(null);
 
   const [activeModalLead, setActiveModalLead] = useState(null);
@@ -140,6 +137,7 @@ export default function Dashboard() {
   const [outreachChannel, setOutreachChannel] = useState("email");
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [pitchText, setPitchText] = useState("");
+  const [customSubject, setCustomSubject] = useState("ECURVE AI Outreach");
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [isSendingOutreach, setIsSendingOutreach] = useState(false);
 
@@ -149,7 +147,7 @@ export default function Dashboard() {
 
   const fetchLeads = async (city, category) => {
     setIsScanning(true);
-    setVisibleCount(20); // Nayi search par pagination reset karke 20 par set karein
+    setVisibleCount(20);
     try {
       const data = await searchLeads(city, category);
       const leadList = Array.isArray(data) ? data : data?.data || [];
@@ -273,6 +271,7 @@ export default function Dashboard() {
   const openSingleOutreachModal = (lead) => {
     setActiveModalLead(lead);
     handleRemovePhoto();
+    setCustomSubject("ECURVE AI Outreach");
     const tmpls = getAvailableTemplates();
     const defaultTmpl = tmpls[0] || TEMPLATES["General"][0];
     setSelectedTemplateId(defaultTmpl.id);
@@ -287,6 +286,7 @@ export default function Dashboard() {
     setActiveModalLead(null);
     setShowBulkModal(true);
     handleRemovePhoto();
+    setCustomSubject("ECURVE AI Outreach");
     const tmpls = getAvailableTemplates();
     const defaultTmpl = tmpls[0] || TEMPLATES["General"][0];
     setSelectedTemplateId(defaultTmpl.id);
@@ -305,7 +305,7 @@ export default function Dashboard() {
         [activeModalLead],
         outreachChannel,
         pitchText,
-        selectedTemplateId,
+        customSubject,
         bannerFile,
       );
       if (res?.success) {
@@ -336,7 +336,7 @@ export default function Dashboard() {
         filteredLeads,
         outreachChannel,
         pitchText,
-        selectedTemplateId,
+        customSubject,
         bannerFile,
       );
       alert(
@@ -357,7 +357,6 @@ export default function Dashboard() {
     ? leads.filter((item) => (item.aiScore || 0) >= 95)
     : leads;
 
-  // 👈 Yeh slice karke current visible leads niklega pagination ke liye
   const displayedLeads = filteredLeads.slice(0, visibleCount);
 
   const handleCopy = (text, id) => {
@@ -987,7 +986,6 @@ export default function Dashboard() {
                   ))}
                 </div>
 
-                {/* 👇 LOAD MORE PAGINATION BUTTON (GRID VIEW) */}
                 {visibleCount < filteredLeads.length && (
                   <div className="flex justify-center pt-4 pb-2">
                     <button
@@ -1061,7 +1059,6 @@ export default function Dashboard() {
                   </table>
                 </div>
 
-                {/* 👇 LOAD MORE PAGINATION BUTTON (LIST/TABLE VIEW) */}
                 {visibleCount < filteredLeads.length && (
                   <div className="flex justify-center pt-4 pb-2">
                     <button
@@ -1149,7 +1146,20 @@ export default function Dashboard() {
 
               <div>
                 <label className="text-[11px] font-bold text-slate-700 uppercase font-mono block mb-1">
-                  2. Choose Industry Template ({selectedCategory})
+                  2. Custom Subject / Template Title (Manual Input)
+                </label>
+                <input
+                  type="text"
+                  value={customSubject}
+                  onChange={(e) => setCustomSubject(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-cyan-500"
+                  placeholder="Enter email subject or campaign title..."
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-slate-700 uppercase font-mono block mb-1">
+                  Choose Industry Template ({selectedCategory})
                 </label>
                 <select
                   value={selectedTemplateId}
@@ -1308,3 +1318,4 @@ export default function Dashboard() {
     </div>
   );
 }
+  

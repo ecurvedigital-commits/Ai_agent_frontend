@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import logo from "../assets/logo.png";
 import heroImg from "../assets/hero.png";
+import { loginUser } from "../../services/auth";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -25,9 +26,9 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [showModal, setShowModal] = useState(false);
 
-  // Live Hex Telemetry (Mecha Robot Feel)
   const [hexCode, setHexCode] = useState("0x7F4A...B9");
   useEffect(() => {
     const interval = setInterval(() => {
@@ -48,32 +49,37 @@ export default function Login() {
     setPassword("TITAN-OVERRIDE-99X");
   };
 
-  // ✅ Bulletproof Redirection Logic
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setIsLoading(true);
-    setIsSuccess(true);
+    setErrorMessage("");
 
-    setTimeout(() => {
-      // 1. React Router Navigation
-      try {
-        navigate("/dashboard");
-      } catch (err) {
-        window.location.href = "/dashboard";
+    try {
+      const data = await loginUser(email, password);
+      if (data.success) {
+        localStorage.setItem("token", data.token);
+        setShowModal(true);
+      } else {
+        setErrorMessage(data.message || "Login failed");
+        setIsLoading(false);
       }
+    } catch (err) {
+      setErrorMessage(err.message || "Invalid credentials or server error");
+      setIsLoading(false);
+    }
+  };
 
-      // 2. Direct Fallback (Agar Router block ho toh direct open karega)
-      setTimeout(() => {
-        if (window.location.pathname !== "/dashboard") {
-          window.location.href = "/dashboard";
-        }
-      }, 200);
-    }, 600);
+  const handleModalClose = () => {
+    setShowModal(false);
+    try {
+      navigate("/dashboard");
+    } catch (err) {
+      window.location.href = "/dashboard";
+    }
   };
 
   return (
     <div className="h-screen w-screen bg-[#F1F5F9] text-slate-800 flex flex-col justify-between overflow-hidden select-none font-sans relative">
-      {/* Cyber Grid */}
       <div
         className="absolute inset-0 opacity-[0.04] pointer-events-none"
         style={{
@@ -85,11 +91,9 @@ export default function Login() {
         }}
       />
 
-      {/* Corners */}
       <div className="absolute top-0 right-0 w-48 h-12 bg-[repeating-linear-gradient(45deg,#0284c7_0,#0284c7_2px,transparent_0,transparent_10px)] opacity-10 pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-48 h-12 bg-[repeating-linear-gradient(45deg,#0284c7_0,#0284c7_2px,transparent_0,transparent_10px)] opacity-10 pointer-events-none" />
 
-      {/* Top Bar */}
       <header className="w-full px-5 py-2.5 flex items-center justify-between border-b border-slate-200/90 bg-white/80 backdrop-blur-md z-30">
         <div className="flex items-center gap-3">
           <img
@@ -122,7 +126,6 @@ export default function Login() {
         </div>
       </header>
 
-      {/* Main Cockpit */}
       <main className="flex-1 w-full max-w-[1040px] mx-auto px-4 py-2 sm:py-3 flex items-center justify-center z-20">
         <div className="w-full bg-white/95 backdrop-blur-2xl border-2 border-slate-200/90 rounded-2xl shadow-[0_25px_70px_-15px_rgba(2,132,199,0.12)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 relative">
           <div className="absolute top-2 left-2 text-cyan-600/70 font-mono text-[9px] pointer-events-none">
@@ -132,7 +135,6 @@ export default function Login() {
             TARGET_LOCK ◢
           </div>
 
-          {/* Left Form */}
           <div className="lg:col-span-6 p-6 sm:p-7 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-200">
             <div>
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-cyan-100/60 border border-cyan-300 text-cyan-800 text-[10px] font-mono font-bold tracking-widest uppercase mb-2">
@@ -149,13 +151,9 @@ export default function Login() {
                 live channels.
               </p>
 
-              {/* Success Notification */}
-              {isSuccess && (
-                <div className="mt-3 p-2.5 bg-emerald-500/10 border-l-4 border-emerald-500 rounded-r-lg flex items-center gap-2 text-xs text-emerald-800 animate-pulse">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="font-mono font-bold">
-                    ACCESS GRANTED. INITIALIZING DASHBOARD HUD...
-                  </span>
+              {errorMessage && (
+                <div className="mt-3 p-2.5 bg-red-500/10 border-l-4 border-red-500 rounded-r-lg flex items-center gap-2 text-xs text-red-800">
+                  <span className="font-mono font-bold">{errorMessage}</span>
                 </div>
               )}
 
@@ -249,7 +247,7 @@ export default function Login() {
                   {isLoading ? (
                     <div className="flex items-center gap-2">
                       <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      <span>LAUNCHING DASHBOARD...</span>
+                      <span>AUTHENTICATING...</span>
                     </div>
                   ) : (
                     <>
@@ -270,7 +268,6 @@ export default function Login() {
             </div>
           </div>
 
-          {/* Right Hero Stage */}
           <div className="lg:col-span-6 bg-gradient-to-b from-slate-50 via-cyan-50/20 to-slate-100/50 p-6 sm:p-7 flex flex-col justify-between items-center relative overflow-hidden">
             <div className="w-full flex items-center justify-between font-mono text-[10px] text-slate-500 border-b border-slate-200/80 pb-2">
               <div className="flex items-center gap-1.5 text-cyan-600 font-bold">
@@ -350,6 +347,34 @@ export default function Login() {
           </div>
         </div>
       </main>
+
+      {showModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white border-2 border-cyan-500/50 rounded-2xl p-6 max-w-md w-full shadow-2xl text-center relative overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500" />
+
+            <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3 shadow-inner">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+
+            <h3 className="text-lg font-black text-slate-900 font-mono tracking-wide uppercase">
+              Login Successfully
+            </h3>
+
+            <p className="text-xs text-slate-600 mt-2 font-mono leading-relaxed">
+              Welcome toh ecurve agent. Neural network link established
+              securely.
+            </p>
+
+            <button
+              onClick={handleModalClose}
+              className="mt-5 w-full py-2.5 px-4 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-mono font-bold text-xs uppercase tracking-widest rounded-lg shadow-md transition cursor-pointer"
+            >
+              PROCEED TO DASHBOARD HUD
+            </button>
+          </div>
+        </div>
+      )}
 
       <footer className="w-full px-5 py-2 border-t border-slate-200 bg-white/70 backdrop-blur-md flex items-center justify-between text-[10px] font-mono text-slate-500 z-30">
         <div>
