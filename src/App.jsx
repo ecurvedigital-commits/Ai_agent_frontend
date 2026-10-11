@@ -3,20 +3,20 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import WhatsAppCallback from "./pages/WhatsAppCallback";
-import SentEmails from "./pages/SentEmails"; // <-- Yeh line hona zaroori hai
+import SentEmails from "./pages/SentEmails";
 
 function App() {
   return (
-    <BrowserRouter>
+    // basename="/aiagent" add kiya hai
+    <BrowserRouter basename="/aiagent">
       <Routes>
         <Route path="/" element={<Login />} />
         <Route path="/login" element={<Login />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/whatsapp-callback" element={<WhatsAppCallback />} />
-
-        {/* <-- Yeh Route hona zaroori hai --> */}
         <Route path="/sent-emails" element={<SentEmails />} />
 
+        {/* Invalid path par redirect to root (yani /aiagent) */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
