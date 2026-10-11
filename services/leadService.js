@@ -79,3 +79,14 @@ export const sendBulkOutreach = async (
   });
   return response.data;
 };
+
+// 👇 Nayi API: Outreach History fetch karne ke liye
+export const fetchOutreachHistory = async () => {
+  try {
+    const response = await api.get("/leads/outreach/history");
+    return response.data?.data || response.data || [];
+  } catch (error) {
+    console.error("fetchOutreachHistory Error:", error);
+    return [];
+  }
+};

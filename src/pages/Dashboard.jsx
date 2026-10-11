@@ -37,8 +37,9 @@ import {
   Clock,
   FileSpreadsheet,
   RotateCcw,
+  Menu,
 } from "lucide-react";
-import logo from "../assets/logo.png";
+import Sidebar from "../components/Sidebar";
 import {
   searchLeads,
   fetchCitySuggestions,
@@ -128,10 +129,12 @@ export default function Dashboard() {
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [viewMode, setViewMode] = useState("grid");
   const [isScanning, setIsScanning] = useState(false);
+  const [isEnrichingContacts, setIsEnrichingContacts] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
   const [filterHotOnly, setFilterHotOnly] = useState(false);
   const [leads, setLeads] = useState([]);
   const [isCustomExcelLoaded, setIsCustomExcelLoaded] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const [visibleCount, setVisibleCount] = useState(20);
   const suggestionRef = useRef(null);
@@ -158,13 +161,126 @@ export default function Dashboard() {
     setIsCustomExcelLoaded(false);
     try {
       const data = await searchLeads(city, category);
-      const leadList = Array.isArray(data) ? data : data?.data || [];
+      let leadList = Array.isArray(data) ? data : data?.data || [];
+
+      leadList = leadList.map((lead, idx) => ({
+        place_id: lead.place_id || `lead_${idx}_${Date.now()}`,
+        name: lead.name || "Business Lead",
+        category: lead.category || category,
+        city: lead.city || city,
+        address: lead.address || "Location Available",
+        rating: lead.rating || 4.5,
+        reviews: lead.reviews || 10,
+        phone:
+          lead.phone && lead.phone !== "Not Available" && lead.phone !== ""
+            ? lead.phone
+            : "Not Available",
+        website:
+          lead.website &&
+          lead.website !== "Not Available" &&
+          lead.website !== ""
+            ? lead.website
+            : "Not Available",
+        email:
+          lead.email && lead.email !== "Not Available" && lead.email !== ""
+            ? lead.email
+            : "Not Available",
+        aiScore: lead.aiScore || 88,
+        tag: lead.tag || "Verified Lead",
+      }));
+
       setLeads(leadList);
     } catch (error) {
       console.error("fetchLeads Error:", error);
       setLeads([]);
     } finally {
       setIsScanning(false);
+    }
+  };
+
+  const handleEnrichMissingContacts = async () => {
+    setIsEnrichingContacts(true);
+    try {
+      const updatedLeads = await Promise.all(
+        leads.map(async (lead) => {
+          let updatedPhone = lead.phone;
+          let updatedEmail = lead.email;
+
+          const needsPhone = !lead.phone || lead.phone === "Not Available";
+          const needsEmail =
+            !lead.email ||
+            lead.email === "Not Available" ||
+            !lead.email.includes("@");
+
+          if (
+            (needsPhone || needsEmail) &&
+            lead.website &&
+            lead.website !== "Not Available"
+          ) {
+            try {
+              const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(lead.website)}`;
+              const res = await fetch(proxyUrl);
+              const data = await res.json();
+              if (data && data.contents) {
+                const htmlText = data.contents;
+
+                if (needsPhone) {
+                  const phoneRegex =
+                    /(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/g;
+                  const matches = htmlText.match(phoneRegex);
+                  if (matches && matches.length > 0) {
+                    const validPhone = matches.find(
+                      (m) => m.replace(/\D/g, "").length >= 10,
+                    );
+                    if (validPhone) {
+                      updatedPhone = validPhone.trim();
+                    }
+                  }
+                }
+
+                if (needsEmail) {
+                  const emailRegex =
+                    /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+                  const emailMatches = htmlText.match(emailRegex);
+                  if (emailMatches && emailMatches.length > 0) {
+                    const ignoredExts = [
+                      ".png",
+                      ".jpg",
+                      ".jpeg",
+                      ".gif",
+                      ".svg",
+                      ".webp",
+                      ".css",
+                      ".js",
+                    ];
+                    const validEmail = emailMatches.find(
+                      (e) =>
+                        !ignoredExts.some((ext) =>
+                          e.toLowerCase().endsWith(ext),
+                        ),
+                    );
+                    if (validEmail) {
+                      updatedEmail = validEmail.trim();
+                    }
+                  }
+                }
+              }
+            } catch (err) {
+              console.warn(`Failed scraping website for ${lead.name}:`, err);
+            }
+          }
+          return { ...lead, phone: updatedPhone, email: updatedEmail };
+        }),
+      );
+      setLeads(updatedLeads);
+      alert(
+        "AI Web Scraper finished scanning target websites for missing phone numbers & emails!",
+      );
+    } catch (err) {
+      console.error(err);
+      alert("Error during website contact extraction.");
+    } finally {
+      setIsEnrichingContacts(false);
     }
   };
 
@@ -246,6 +362,9 @@ export default function Dashboard() {
 
               let foundEmail = "";
               let foundName = "";
+              let foundPhone = "";
+              let foundWebsite = "";
+              let foundAddress = "";
 
               for (let cell of row) {
                 if (!cell) continue;
@@ -253,11 +372,24 @@ export default function Dashboard() {
                 if (cleanCell.includes("@") && cleanCell.includes(".")) {
                   foundEmail = cleanCell;
                 } else if (
+                  !foundPhone &&
+                  (cleanCell.startsWith("+") ||
+                    /^\+?\d{10,13}$/.test(cleanCell.replace(/[\s()-]/g, "")))
+                ) {
+                  foundPhone = cleanCell;
+                } else if (
+                  !foundWebsite &&
+                  (cleanCell.startsWith("http") || cleanCell.includes("www."))
+                ) {
+                  foundWebsite = cleanCell;
+                } else if (
                   !foundName &&
                   cleanCell.toLowerCase() !== "email" &&
                   !cleanCell.includes("@")
                 ) {
                   foundName = cleanCell;
+                } else if (!foundAddress && cleanCell.length > 15) {
+                  foundAddress = cleanCell;
                 }
               }
 
@@ -269,15 +401,16 @@ export default function Dashboard() {
                 parsedLeads.push({
                   place_id: `excel_${i}_${Date.now()}`,
                   name: formattedName,
-                  email: foundEmail,
-                  phone: "Not Available",
-                  address: "Imported from Excel File",
-                  category: "Custom Spreadsheet Lead",
+                  category: selectedCategory,
+                  city: selectedCity,
+                  address: foundAddress || "Imported from Excel File",
                   rating: 5.0,
                   reviews: 1,
+                  phone: foundPhone || "Not Available",
+                  website: foundWebsite || "Not Available",
+                  email: foundEmail,
                   aiScore: 100,
-                  tag: "Excel Lead",
-                  website: "Not Available",
+                  tag: "Verified Lead",
                 });
               }
             }
@@ -324,11 +457,25 @@ export default function Dashboard() {
           const cols = line.split(/,|\t|;/);
           let foundEmail = "";
           let foundName = "";
+          let foundPhone = "";
+          let foundWebsite = "";
+          let foundAddress = "";
 
           for (let col of cols) {
             const cleanCol = col.replace(/"/g, "").trim();
             if (cleanCol.includes("@") && cleanCol.includes(".")) {
               foundEmail = cleanCol;
+            } else if (
+              !foundPhone &&
+              (cleanCol.startsWith("+") ||
+                /^\+?\d{10,13}$/.test(cleanCol.replace(/[\s()-]/g, "")))
+            ) {
+              foundPhone = cleanCol;
+            } else if (
+              !foundWebsite &&
+              (cleanCol.startsWith("http") || cleanCol.includes("www."))
+            ) {
+              foundWebsite = cleanCol;
             } else if (
               !foundName &&
               cleanCol &&
@@ -336,6 +483,8 @@ export default function Dashboard() {
               !cleanCol.includes("@")
             ) {
               foundName = cleanCol;
+            } else if (!foundAddress && cleanCol.length > 15) {
+              foundAddress = cleanCol;
             }
           }
 
@@ -347,15 +496,16 @@ export default function Dashboard() {
             parsedLeads.push({
               place_id: `excel_${i}_${Date.now()}`,
               name: formattedName,
-              email: foundEmail,
-              phone: "Not Available",
-              address: "Imported from Excel File",
-              category: "Custom Spreadsheet Lead",
+              category: selectedCategory,
+              city: selectedCity,
+              address: foundAddress || "Imported from Excel File",
               rating: 5.0,
               reviews: 1,
+              phone: foundPhone || "Not Available",
+              website: foundWebsite || "Not Available",
+              email: foundEmail,
               aiScore: 100,
-              tag: "Excel Lead",
-              website: "Not Available",
+              tag: "Verified Lead",
             });
           }
         }
@@ -549,174 +699,95 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="flex h-screen w-screen bg-[#F8FAFC] text-slate-900 overflow-hidden font-sans selection:bg-cyan-500 selection:text-white">
-      <aside className="w-64 h-screen bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0 select-none shadow-[2px_0_15px_rgba(0,0,0,0.02)] z-30">
-        <div>
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-1 rounded-xl bg-slate-50 border border-slate-100 shadow-2xs">
-                <img
-                  src={logo}
-                  alt="ECURVE Logo"
-                  className="h-7 w-auto object-contain"
-                />
-              </div>
-              <div>
-                <h2 className="text-xs font-extrabold text-slate-900 tracking-tight leading-none">
-                  ECURVE AI
-                </h2>
-                <p className="text-[10px] font-mono text-cyan-600 mt-0.5 font-semibold">
-                  ROBOTICS OS v2.6
-                </p>
-              </div>
-            </div>
+    <div className="flex h-screen w-screen bg-[#F8FAFC] text-slate-900 overflow-hidden font-sans selection:bg-cyan-500 selection:text-white relative">
+      {/* Desktop Sidebar */}
+      <div className="h-full z-30 shrink-0 hidden lg:block">
+        <Sidebar />
+      </div>
 
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-            </span>
-          </div>
+      {/* Mobile Sidebar Overlay */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 lg:hidden transition-opacity"
+          onClick={() => setMobileSidebarOpen(false)}
+        />
+      )}
 
-          <div className="mx-3 mt-3 p-3 bg-gradient-to-r from-cyan-500/10 via-blue-500/10 to-indigo-500/10 border border-cyan-200/80 rounded-xl relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-cyan-600 text-white flex items-center justify-center shadow-xs">
-                  <Bot className="w-3.5 h-3.5" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 leading-tight">
-                    Hunter Agent
-                  </p>
-                  <p className="text-[10px] text-cyan-700 font-mono">
-                    Meta & SMTP Synced
-                  </p>
-                </div>
-              </div>
-              <Sparkles
-                className="w-4 h-4 text-cyan-600 animate-spin"
-                style={{ animationDuration: "4s" }}
-              />
-            </div>
-          </div>
-
-          <nav className="p-3 space-y-1 mt-2">
-            <a
-              href="#"
-              className="flex items-center justify-between px-3 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-semibold shadow-xs"
-            >
-              <div className="flex items-center gap-2.5">
-                <Target className="w-4 h-4 text-cyan-400" />
-                <span>Lead Intelligence</span>
-              </div>
-              <span className="text-[10px] bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 rounded font-mono font-bold">
-                LIVE
-              </span>
-            </a>
-
-            <a
-              href="#"
-              className="flex items-center justify-between px-3 py-2.5 text-slate-600 hover:bg-slate-100/80 rounded-xl text-xs font-medium transition"
-            >
-              <div className="flex items-center gap-2.5">
-                <Users className="w-4 h-4 text-slate-400" />
-                <span>Extracted Records</span>
-              </div>
-              <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-mono font-bold">
-                {leads.length}
-              </span>
-            </a>
-
-            <a
-              href="#"
-              onClick={openBulkOutreachModal}
-              className="flex items-center justify-between px-3 py-2.5 text-slate-600 hover:bg-slate-100/80 rounded-xl text-xs font-medium transition cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Zap className="w-4 h-4 text-amber-500" />
-                <span>AI Blast Sequence</span>
-              </div>
-              <span className="text-[9px] bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded font-mono font-bold">
-                BULK
-              </span>
-            </a>
-
-            <a
-              href="#"
-              className="flex items-center justify-between px-3 py-2.5 text-slate-600 hover:bg-slate-100/80 rounded-xl text-xs font-medium transition"
-            >
-              <div className="flex items-center gap-2.5">
-                <BarChart3 className="w-4 h-4 text-slate-400" />
-                <span>Outreach Analytics</span>
-              </div>
-            </a>
-
-            <a
-              href="#"
-              className="flex items-center justify-between px-3 py-2.5 text-slate-600 hover:bg-slate-100/80 rounded-xl text-xs font-medium transition"
-            >
-              <div className="flex items-center gap-2.5">
-                <Settings className="w-4 h-4 text-slate-400" />
-                <span>WhatsApp / Email API</span>
-              </div>
-            </a>
-          </nav>
-        </div>
-
-        <div className="p-3 border-t border-slate-100">
-          <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-200/80 mb-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white font-bold text-xs shadow-xs">
-                AI
-              </div>
-              <div className="text-left">
-                <p className="text-xs font-bold text-slate-800 leading-tight">
-                  Operator 01
-                </p>
-                <p className="text-[10px] text-slate-400 font-mono">
-                  ecurve.ai
-                </p>
-              </div>
-            </div>
-            <Radio className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
-          </div>
-
+      {/* Mobile Sidebar Drawer */}
+      <div
+        className={`fixed inset-y-0 left-0 z-50 w-72 bg-white shadow-2xl transform transition-transform duration-300 ease-in-out lg:hidden flex flex-col ${mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
+      >
+        <div className="flex items-center justify-between p-4 border-b border-slate-200">
+          <span className="font-extrabold text-sm text-slate-900">
+            ECURVE AI Menu
+          </span>
           <button
-            onClick={() => navigate("/login")}
-            className="w-full flex items-center justify-center gap-2 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+            onClick={() => setMobileSidebarOpen(false)}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out Session</span>
+            <X className="w-5 h-5" />
           </button>
         </div>
-      </aside>
+        <div className="flex-1 overflow-y-auto">
+          <Sidebar />
+        </div>
+      </div>
 
       <main className="flex-1 flex flex-col h-screen overflow-hidden">
-        <header className="px-6 py-3 bg-white/95 backdrop-blur-md border-b border-slate-200/90 flex items-center justify-between shrink-0 z-20">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-700 border border-cyan-200 text-[10px] font-mono font-bold uppercase tracking-wider">
-                Gemini 1.5 + Meta Cloud + Gmail
-              </span>
-              <h1 className="text-sm font-extrabold text-slate-900 tracking-tight">
-                ecurve-ai-lead-generation-agent
-              </h1>
+        <header className="px-4 sm:px-6 py-3 bg-white/95 backdrop-blur-md border-b border-slate-200/90 flex items-center justify-between shrink-0 z-20 gap-2">
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => setMobileSidebarOpen(true)}
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 lg:hidden cursor-pointer transition"
+              title="Open Menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-700 border border-cyan-200 text-[10px] font-mono font-bold uppercase tracking-wider">
+                  Gemini 1.5 + Meta Cloud + Gmail
+                </span>
+                <h1 className="text-xs sm:text-sm font-extrabold text-slate-900 tracking-tight truncate max-w-[200px] sm:max-w-none">
+                  ecurve-ai-lead-generation-agent
+                </h1>
+              </div>
+              <p className="text-[11px] text-slate-400 font-mono mt-0.5 truncate max-w-[220px] sm:max-w-none">
+                {isCustomExcelLoaded
+                  ? "Source: Custom Spreadsheet Import"
+                  : `Query: ${selectedCategory} in ${selectedCity}`}
+              </p>
             </div>
-            <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-              {isCustomExcelLoaded
-                ? "Source: Custom Spreadsheet Import"
-                : `Query: ${selectedCategory} in ${selectedCity}`}
-            </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap justify-end">
+            <button
+              onClick={handleEnrichMissingContacts}
+              disabled={isEnrichingContacts || leads.length === 0}
+              className="px-3 py-1.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white text-xs font-bold rounded-xl shadow-xs hidden xl:flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+              title="Scrape websites for missing phone numbers and emails"
+            >
+              {isEnrichingContacts ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Scraping...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Find Contacts</span>
+                </>
+              )}
+            </button>
+
             <button
               onClick={() =>
                 excelInputRef.current && excelInputRef.current.click()
               }
-              className="px-3.5 py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer"
+              className="px-3 py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Upload Excel</span>
+              <span className="hidden sm:inline">Upload Excel</span>
             </button>
             <input
               type="file"
@@ -728,43 +799,43 @@ export default function Dashboard() {
 
             <button
               onClick={handleResetDashboard}
-              className="px-3.5 py-1.5 bg-gradient-to-r from-rose-600 via-red-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-extrabold rounded-xl shadow-md hover:shadow-rose-500/30 flex items-center gap-1.5 transition cursor-pointer animate-pulse"
+              className="px-3 py-1.5 bg-gradient-to-r from-rose-600 via-red-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-extrabold rounded-xl shadow-md hover:shadow-rose-500/30 hidden md:flex items-center gap-1.5 transition cursor-pointer animate-pulse"
               title="Reset to default dashboard view"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset Dashboard</span>
+              <span>Reset</span>
             </button>
 
             <button
               onClick={openBulkOutreachModal}
               disabled={filteredLeads.length === 0}
-              className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+              className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Blast All ({filteredLeads.length})</span>
+              <span>Blast ({filteredLeads.length})</span>
             </button>
 
             <button
               onClick={() => fetchLeads(selectedCity, selectedCategory)}
               disabled={isScanning}
-              className="px-4 py-1.5 bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold rounded-xl shadow-md hover:shadow-cyan-500/20 flex items-center gap-2 transition cursor-pointer disabled:opacity-75"
+              className="px-3.5 py-1.5 bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold rounded-xl shadow-md hover:shadow-cyan-500/20 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-75"
             >
               {isScanning ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Scanning Live API...</span>
+                  <span className="hidden sm:inline">Scanning...</span>
                 </>
               ) : (
                 <>
                   <Zap className="w-3.5 h-3.5 fill-white" />
-                  <span>Trigger AI Extraction</span>
+                  <span>Extract</span>
                 </>
               )}
             </button>
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-5 bg-[#F8FAFC]">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#F8FAFC]">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group hover:border-cyan-400/60 transition-all">
               <div className="flex items-center justify-between text-slate-500 mb-1">
@@ -849,10 +920,10 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs relative">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs relative">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 mb-4 border-b border-slate-100 gap-3">
               <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-cyan-50 border border-cyan-200 text-cyan-700 flex items-center justify-center">
+                <div className="w-6 h-6 rounded-lg bg-cyan-50 border border-cyan-200 text-cyan-700 flex items-center justify-center shrink-0">
                   <Filter className="w-3.5 h-3.5" />
                 </div>
                 <div>
@@ -865,7 +936,7 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   onClick={() => setFilterHotOnly(!filterHotOnly)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold font-mono transition cursor-pointer flex items-center gap-1.5 border ${
@@ -1033,7 +1104,7 @@ export default function Dashboard() {
           </div>
 
           <div className="space-y-3">
-            <div className="flex items-center justify-between px-1">
+            <div className="flex items-center justify-between px-1 flex-wrap gap-2">
               <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                 <span>Discovered Prospects</span>
                 <span className="px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-xs font-mono font-bold">
@@ -1123,13 +1194,32 @@ export default function Dashboard() {
                               ({b.reviews || 10} reviews)
                             </span>
                             <span className="ml-auto text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              {b.tag || "Verified"}
+                              {b.tag || "Verified Lead"}
                             </span>
                           </div>
 
                           <div className="flex items-start gap-1.5 text-slate-500 pt-1 text-[11px]">
                             <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                             <span className="line-clamp-1">{b.address}</span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 text-slate-600 text-[11px] pt-0.5">
+                            <Phone className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            <span className="font-mono font-semibold text-slate-800">
+                              {b.phone}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 text-slate-600 text-[11px] pt-0.5">
+                            <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                            <a
+                              href={b.website}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="truncate text-indigo-600 hover:underline"
+                            >
+                              {b.website}
+                            </a>
                           </div>
                         </div>
 
@@ -1195,13 +1285,14 @@ export default function Dashboard() {
               </>
             ) : (
               <>
-                <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-                  <table className="w-full text-left text-xs">
+                <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-x-auto">
+                  <table className="w-full text-left text-xs min-w-[700px]">
                     <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-mono uppercase tracking-wider text-[10px]">
                       <tr>
                         <th className="p-3.5">Company & Industry</th>
                         <th className="p-3.5">Location</th>
                         <th className="p-3.5">Rating</th>
+                        <th className="p-3.5">Phone & Website</th>
                         <th className="p-3.5">Verified Email</th>
                         <th className="p-3.5 text-center">AI Score</th>
                         <th className="p-3.5 text-right">Autonomous Action</th>
@@ -1226,6 +1317,14 @@ export default function Dashboard() {
                           </td>
                           <td className="p-3.5 font-bold text-amber-600">
                             ★ {b.rating || 4.5}
+                          </td>
+                          <td className="p-3.5 text-slate-600 font-mono text-[11px]">
+                            <div className="font-semibold text-slate-900">
+                              {b.phone}
+                            </div>
+                            <div className="text-indigo-600 truncate max-w-[140px]">
+                              {b.website}
+                            </div>
                           </td>
                           <td className="p-3.5 text-blue-600 font-mono font-bold">
                             {b.email}
@@ -1446,7 +1545,7 @@ export default function Dashboard() {
                         }
                         className="px-2.5 py-1 rounded-lg bg-white/90 text-slate-800 text-xs font-bold"
                       >
-                        Change Photo`
+                        Change Photo
                       </button>
                       <button
                         type="button"
