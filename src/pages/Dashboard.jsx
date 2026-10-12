@@ -20,11 +20,6 @@ import {
   Trash2,
   ChevronDown,
   Target,
-  Users,
-  BarChart3,
-  Settings,
-  LogOut,
-  Radio,
   LayoutGrid,
   List,
   Copy,
@@ -142,7 +137,7 @@ export default function Dashboard() {
 
   const [activeModalLead, setActiveModalLead] = useState(null);
   const [showBulkModal, setShowBulkModal] = useState(false);
-  const [outreachChannel, setOutreachChannel] = useState("email");
+  const [outreachChannel, setOutreachChannel] = useState("whatsapp");
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [pitchText, setPitchText] = useState("");
   const [customSubject, setCustomSubject] = useState("ECURVE AI Outreach");
@@ -191,7 +186,7 @@ export default function Dashboard() {
 
       setLeads(leadList);
     } catch (error) {
-      console.error("fetchLeads Error:", error);
+      console.error(error);
       setLeads([]);
     } finally {
       setIsScanning(false);
@@ -266,19 +261,17 @@ export default function Dashboard() {
                 }
               }
             } catch (err) {
-              console.warn(`Failed scraping website for ${lead.name}:`, err);
+              console.warn(err);
             }
           }
           return { ...lead, phone: updatedPhone, email: updatedEmail };
         }),
       );
       setLeads(updatedLeads);
-      alert(
-        "AI Web Scraper finished scanning target websites for missing phone numbers & emails!",
-      );
+      alert("Contacts enriched successfully!");
     } catch (err) {
       console.error(err);
-      alert("Error during website contact extraction.");
+      alert("Error during contact extraction.");
     } finally {
       setIsEnrichingContacts(false);
     }
@@ -369,14 +362,17 @@ export default function Dashboard() {
               for (let cell of row) {
                 if (!cell) continue;
                 const cleanCell = String(cell).replace(/"/g, "").trim();
-                if (cleanCell.includes("@") && cleanCell.includes(".")) {
-                  foundEmail = cleanCell;
-                } else if (
+
+                const phoneCheckClean = cleanCell.replace(/[\s()-]/g, "");
+                if (
                   !foundPhone &&
                   (cleanCell.startsWith("+") ||
-                    /^\+?\d{10,13}$/.test(cleanCell.replace(/[\s()-]/g, "")))
+                    /^\+?\d{10,13}$/.test(phoneCheckClean) ||
+                    /^\d{10,13}$/.test(phoneCheckClean))
                 ) {
                   foundPhone = cleanCell;
+                } else if (cleanCell.includes("@") && cleanCell.includes(".")) {
+                  foundEmail = cleanCell;
                 } else if (
                   !foundWebsite &&
                   (cleanCell.startsWith("http") || cleanCell.includes("www."))
@@ -384,17 +380,20 @@ export default function Dashboard() {
                   foundWebsite = cleanCell;
                 } else if (
                   !foundName &&
-                  cleanCell.toLowerCase() !== "email" &&
+                  cleanCell.toLowerCase() !== "name" &&
+                  cleanCell.toLowerCase() !== "phone" &&
                   !cleanCell.includes("@")
                 ) {
                   foundName = cleanCell;
-                } else if (!foundAddress && cleanCell.length > 15) {
+                } else if (!foundAddress && cleanCell.length > 10) {
                   foundAddress = cleanCell;
                 }
               }
 
-              if (foundEmail && foundEmail.toLowerCase() !== "email") {
-                const namePart = foundName || foundEmail.split("@")[0];
+              if (foundPhone || foundEmail) {
+                const namePart =
+                  foundName ||
+                  (foundEmail ? foundEmail.split("@")[0] : "Excel Contact");
                 const formattedName =
                   namePart.charAt(0).toUpperCase() + namePart.slice(1);
 
@@ -408,9 +407,9 @@ export default function Dashboard() {
                   reviews: 1,
                   phone: foundPhone || "Not Available",
                   website: foundWebsite || "Not Available",
-                  email: foundEmail,
+                  email: foundEmail || "Not Available",
                   aiScore: 100,
-                  tag: "Verified Lead",
+                  tag: "Excel Contact",
                 });
               }
             }
@@ -420,26 +419,23 @@ export default function Dashboard() {
               setIsCustomExcelLoaded(true);
               setVisibleCount(20);
               alert(
-                `Successfully loaded ${parsedLeads.length} clean email records from Excel!`,
+                `Successfully loaded ${parsedLeads.length} contacts from Excel file!`,
               );
             } else {
-              alert("No valid email addresses found in this Excel sheet.");
+              alert(
+                "No valid phone numbers or emails found in this Excel sheet.",
+              );
             }
           } catch (err) {
             console.error(err);
-            alert(
-              "Error parsing .xlsx file. Please save as CSV if error persists.",
-            );
+            alert("Error parsing .xlsx file.");
           }
         };
         reader.readAsArrayBuffer(file);
         if (excelInputRef.current) excelInputRef.current.value = "";
         return;
       } catch (xlsxErr) {
-        console.warn(
-          "SheetJS not pre-installed, attempting fallback text parser...",
-          xlsxErr,
-        );
+        console.warn(xlsxErr);
       }
     }
 
@@ -463,14 +459,16 @@ export default function Dashboard() {
 
           for (let col of cols) {
             const cleanCol = col.replace(/"/g, "").trim();
-            if (cleanCol.includes("@") && cleanCol.includes(".")) {
-              foundEmail = cleanCol;
-            } else if (
+            const phoneCheckClean = cleanCol.replace(/[\s()-]/g, "");
+            if (
               !foundPhone &&
               (cleanCol.startsWith("+") ||
-                /^\+?\d{10,13}$/.test(cleanCol.replace(/[\s()-]/g, "")))
+                /^\+?\d{10,13}$/.test(phoneCheckClean) ||
+                /^\d{10,13}$/.test(phoneCheckClean))
             ) {
               foundPhone = cleanCol;
+            } else if (cleanCol.includes("@") && cleanCol.includes(".")) {
+              foundEmail = cleanCol;
             } else if (
               !foundWebsite &&
               (cleanCol.startsWith("http") || cleanCol.includes("www."))
@@ -479,17 +477,19 @@ export default function Dashboard() {
             } else if (
               !foundName &&
               cleanCol &&
-              cleanCol.toLowerCase() !== "email" &&
+              cleanCol.toLowerCase() !== "name" &&
               !cleanCol.includes("@")
             ) {
               foundName = cleanCol;
-            } else if (!foundAddress && cleanCol.length > 15) {
+            } else if (!foundAddress && cleanCol.length > 10) {
               foundAddress = cleanCol;
             }
           }
 
-          if (foundEmail && foundEmail.toLowerCase() !== "email") {
-            const namePart = foundName || foundEmail.split("@")[0];
+          if (foundPhone || foundEmail) {
+            const namePart =
+              foundName ||
+              (foundEmail ? foundEmail.split("@")[0] : "Excel Contact");
             const formattedName =
               namePart.charAt(0).toUpperCase() + namePart.slice(1);
 
@@ -503,9 +503,9 @@ export default function Dashboard() {
               reviews: 1,
               phone: foundPhone || "Not Available",
               website: foundWebsite || "Not Available",
-              email: foundEmail,
+              email: foundEmail || "Not Available",
               aiScore: 100,
-              tag: "Verified Lead",
+              tag: "Excel Contact",
             });
           }
         }
@@ -514,13 +514,9 @@ export default function Dashboard() {
           setLeads(parsedLeads);
           setIsCustomExcelLoaded(true);
           setVisibleCount(20);
-          alert(
-            `Successfully loaded ${parsedLeads.length} clean email records!`,
-          );
+          alert(`Successfully loaded ${parsedLeads.length} contacts!`);
         } else {
-          alert(
-            "No valid email addresses found. Make sure your file contains clean emails.",
-          );
+          alert("No valid phone numbers or emails found in file.");
         }
       } catch (err) {
         console.error(err);
@@ -599,6 +595,7 @@ export default function Dashboard() {
     setCustomSubject("ECURVE AI Outreach");
     setInstagramLink("");
     setCalendarLink("");
+    setOutreachChannel("whatsapp");
     const tmpls = getAvailableTemplates();
     const defaultTmpl = tmpls[0] || TEMPLATES["General"][0];
     setSelectedTemplateId(defaultTmpl.id);
@@ -616,6 +613,7 @@ export default function Dashboard() {
     setCustomSubject("ECURVE AI Outreach");
     setInstagramLink("");
     setCalendarLink("");
+    setOutreachChannel("whatsapp");
     const tmpls = getAvailableTemplates();
     const defaultTmpl = tmpls[0] || TEMPLATES["General"][0];
     setSelectedTemplateId(defaultTmpl.id);
@@ -630,7 +628,20 @@ export default function Dashboard() {
   const handleSendSingleOutreach = async () => {
     setIsSendingOutreach(true);
     try {
-      const res = await sendBulkOutreach(
+      if (
+        outreachChannel === "whatsapp" &&
+        activeModalLead.phone &&
+        activeModalLead.phone !== "Not Available"
+      ) {
+        const cleanPhone = activeModalLead.phone.replace(/\D/g, "");
+        const encodedMsg = encodeURIComponent(pitchText);
+        window.open(
+          `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodedMsg}`,
+          "_blank",
+        );
+      }
+
+      await sendBulkOutreach(
         [activeModalLead],
         outreachChannel,
         pitchText,
@@ -639,19 +650,12 @@ export default function Dashboard() {
         instagramLink,
         calendarLink,
       );
-      if (res?.success) {
-        alert(
-          `AI Campaign sent to ${activeModalLead.name} (${activeModalLead.email}) via ${outreachChannel.toUpperCase()}!`,
-        );
-      } else {
-        alert(
-          `Dispatched to ${activeModalLead.email}! Check console for API logs.`,
-        );
-      }
+
+      alert(`Outreach successfully triggered for ${activeModalLead.name}!`);
       setActiveModalLead(null);
       handleRemovePhoto();
     } catch (err) {
-      alert("Outreach request processed!");
+      alert("Outreach request sent!");
       setActiveModalLead(null);
       handleRemovePhoto();
     } finally {
@@ -663,6 +667,21 @@ export default function Dashboard() {
     if (filteredLeads.length === 0) return;
     setIsSendingOutreach(true);
     try {
+      if (outreachChannel === "whatsapp") {
+        const validPhoneLeads = filteredLeads.filter(
+          (l) => l.phone && l.phone !== "Not Available",
+        );
+        if (validPhoneLeads.length > 0) {
+          const firstLead = validPhoneLeads[0];
+          const cleanPhone = firstLead.phone.replace(/\D/g, "");
+          const encodedMsg = encodeURIComponent(pitchText);
+          window.open(
+            `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodedMsg}`,
+            "_blank",
+          );
+        }
+      }
+
       await sendBulkOutreach(
         filteredLeads,
         outreachChannel,
@@ -672,13 +691,12 @@ export default function Dashboard() {
         instagramLink,
         calendarLink,
       );
-      alert(
-        `Blast dispatched to all ${filteredLeads.length} leads via ${outreachChannel.toUpperCase()}!`,
-      );
+
+      alert(`Bulk campaign dispatched to ${filteredLeads.length} leads!`);
       setShowBulkModal(false);
       handleRemovePhoto();
     } catch {
-      alert(`Campaign dispatched to all ${filteredLeads.length} businesses!`);
+      alert(`Campaign dispatched to ${filteredLeads.length} businesses!`);
       setShowBulkModal(false);
       handleRemovePhoto();
     } finally {
@@ -699,13 +717,11 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="flex h-screen w-screen bg-[#F8FAFC] text-slate-900 overflow-hidden font-sans selection:bg-cyan-500 selection:text-white relative">
-      {/* Desktop Sidebar */}
-      <div className="h-full z-30 shrink-0 hidden lg:block">
+    <div className="flex h-screen w-screen bg-[#F8FAFC] text-slate-900 overflow-hidden font-sans relative">
+      <div className="h-full z-35 shrink-0 hidden lg:block">
         <Sidebar />
       </div>
 
-      {/* Mobile Sidebar Overlay */}
       {mobileSidebarOpen && (
         <div
           className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 lg:hidden transition-opacity"
@@ -713,9 +729,10 @@ export default function Dashboard() {
         />
       )}
 
-      {/* Mobile Sidebar Drawer */}
       <div
-        className={`fixed inset-y-0 left-0 z-50 w-72 bg-white shadow-2xl transform transition-transform duration-300 ease-in-out lg:hidden flex flex-col ${mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed inset-y-0 left-0 z-50 w-72 bg-white shadow-2xl transform transition-transform duration-300 ease-in-out lg:hidden flex flex-col ${
+          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
       >
         <div className="flex items-center justify-between p-4 border-b border-slate-200">
           <span className="font-extrabold text-sm text-slate-900">
@@ -739,14 +756,13 @@ export default function Dashboard() {
             <button
               onClick={() => setMobileSidebarOpen(true)}
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 lg:hidden cursor-pointer transition"
-              title="Open Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-700 border border-cyan-200 text-[10px] font-mono font-bold uppercase tracking-wider">
-                  Gemini 1.5 + Meta Cloud + Gmail
+                  WhatsApp & Excel Agent
                 </span>
                 <h1 className="text-xs sm:text-sm font-extrabold text-slate-900 tracking-tight truncate max-w-[200px] sm:max-w-none">
                   ecurve-ai-lead-generation-agent
@@ -765,7 +781,6 @@ export default function Dashboard() {
               onClick={handleEnrichMissingContacts}
               disabled={isEnrichingContacts || leads.length === 0}
               className="px-3 py-1.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white text-xs font-bold rounded-xl shadow-xs hidden xl:flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-              title="Scrape websites for missing phone numbers and emails"
             >
               {isEnrichingContacts ? (
                 <>
@@ -799,8 +814,7 @@ export default function Dashboard() {
 
             <button
               onClick={handleResetDashboard}
-              className="px-3 py-1.5 bg-gradient-to-r from-rose-600 via-red-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-extrabold rounded-xl shadow-md hover:shadow-rose-500/30 hidden md:flex items-center gap-1.5 transition cursor-pointer animate-pulse"
-              title="Reset to default dashboard view"
+              className="px-3 py-1.5 bg-gradient-to-r from-rose-600 via-red-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-extrabold rounded-xl shadow-md hidden md:flex items-center gap-1.5 transition cursor-pointer animate-pulse"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset</span>
@@ -818,7 +832,7 @@ export default function Dashboard() {
             <button
               onClick={() => fetchLeads(selectedCity, selectedCategory)}
               disabled={isScanning}
-              className="px-3.5 py-1.5 bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold rounded-xl shadow-md hover:shadow-cyan-500/20 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-75"
+              className="px-3.5 py-1.5 bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-1.5 transition cursor-pointer disabled:opacity-75"
             >
               {isScanning ? (
                 <>
@@ -837,7 +851,7 @@ export default function Dashboard() {
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#F8FAFC]">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group hover:border-cyan-400/60 transition-all">
+            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group">
               <div className="flex items-center justify-between text-slate-500 mb-1">
                 <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">
                   Leads Extracted
@@ -859,10 +873,10 @@ export default function Dashboard() {
               </p>
             </div>
 
-            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group hover:border-cyan-400/60 transition-all">
+            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group">
               <div className="flex items-center justify-between text-slate-500 mb-1">
                 <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">
-                  Verified Contact Rate
+                  WhatsApp Ready Rate
                 </span>
                 <div className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg">
                   <ShieldCheck className="w-4 h-4" />
@@ -871,8 +885,9 @@ export default function Dashboard() {
               <p className="text-2xl font-black text-slate-900 tracking-tight">
                 {leads.length > 0
                   ? Math.round(
-                      (leads.filter((x) => x.email && x.email.includes("@"))
-                        .length /
+                      (leads.filter(
+                        (x) => x.phone && x.phone !== "Not Available",
+                      ).length /
                         leads.length) *
                         100,
                     )
@@ -881,11 +896,11 @@ export default function Dashboard() {
               </p>
               <p className="text-[11px] text-emerald-600 font-semibold font-mono flex items-center gap-1 mt-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Ready for WhatsApp/Email</span>
+                <span>Ready for WhatsApp Messaging</span>
               </p>
             </div>
 
-            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group hover:border-cyan-400/60 transition-all">
+            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group">
               <div className="flex items-center justify-between text-slate-500 mb-1">
                 <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">
                   High Intent AI Leads
@@ -902,20 +917,20 @@ export default function Dashboard() {
               </p>
             </div>
 
-            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group hover:border-cyan-400/60 transition-all">
+            <div className="bg-white border border-slate-200/90 p-4 rounded-2xl shadow-xs relative overflow-hidden group">
               <div className="flex items-center justify-between text-slate-500 mb-1">
                 <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">
                   Outreach Channels
                 </span>
-                <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
-                  <Radio className="w-4 h-4" />
+                <div className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg">
+                  <Phone className="w-4 h-4" />
                 </div>
               </div>
-              <p className="text-2xl font-black text-blue-600 tracking-tight">
-                2 CONNECTED
+              <p className="text-2xl font-black text-emerald-600 tracking-tight">
+                WHATSAPP ACTIVE
               </p>
               <p className="text-[11px] text-slate-400 font-mono mt-1">
-                Meta Cloud + SMTP Gmail
+                Direct Chat Links & API
               </p>
             </div>
           </div>
@@ -998,7 +1013,7 @@ export default function Dashboard() {
                     onFocus={() => {
                       if (citySuggestions.length > 0) setShowSuggestions(true);
                     }}
-                    placeholder="Search city (e.g. Meerut, Noida, Delhi)..."
+                    placeholder="Search city..."
                     className="w-full pl-10 pr-4 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-500/10 focus:bg-white transition"
                   />
 
@@ -1135,10 +1150,10 @@ export default function Dashboard() {
               <div className="bg-white border border-slate-200 rounded-2xl p-16 text-center shadow-xs">
                 <Loader2 className="w-10 h-10 text-cyan-600 animate-spin mx-auto mb-3" />
                 <h4 className="text-sm font-bold text-slate-800">
-                  Scraping Live Google Places Records...
+                  Scraping Live Records...
                 </h4>
                 <p className="text-xs text-slate-400 mt-1 font-mono">
-                  Connecting to Render API, Google Maps & MongoDB
+                  Connecting to API & Database
                 </p>
               </div>
             ) : filteredLeads.length === 0 ? (
@@ -1148,8 +1163,7 @@ export default function Dashboard() {
                   No Leads Found For This Filter
                 </h4>
                 <p className="text-xs text-slate-400 mt-1">
-                  Select another city or category and click Trigger AI
-                  Extraction.
+                  Select another filter or upload an Excel file.
                 </p>
               </div>
             ) : viewMode === "grid" ? (
@@ -1239,7 +1253,6 @@ export default function Dashboard() {
                                 )
                               }
                               className="text-slate-400 hover:text-cyan-700 transition cursor-pointer"
-                              title="Copy Email"
                             >
                               {copiedId === `mail-${b.place_id || b._id}` ? (
                                 <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -1253,15 +1266,15 @@ export default function Dashboard() {
 
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                         <span className="text-xs text-slate-400 font-mono">
-                          Ready for Outreach
+                          WhatsApp Ready
                         </span>
 
                         <button
                           onClick={() => openSingleOutreachModal(b)}
-                          className="px-3.5 py-1.5 bg-slate-900 hover:bg-cyan-600 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                          className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
                         >
-                          <Zap className="w-3.5 h-3.5 fill-cyan-400 text-cyan-400" />
-                          <span>AI Outreach</span>
+                          <Phone className="w-3.5 h-3.5 fill-white text-white" />
+                          <span>WhatsApp</span>
                         </button>
                       </div>
                     </div>
@@ -1335,9 +1348,9 @@ export default function Dashboard() {
                           <td className="p-3.5 text-right">
                             <button
                               onClick={() => openSingleOutreachModal(b)}
-                              className="px-3 py-1 bg-slate-900 hover:bg-cyan-600 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
+                              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
                             >
-                              Outreach
+                              WhatsApp
                             </button>
                           </td>
                         </tr>
@@ -1381,14 +1394,14 @@ export default function Dashboard() {
             </button>
 
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-cyan-600 text-white flex items-center justify-center shadow-md">
-                <Bot className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-md">
+                <Phone className="w-5 h-5 fill-white text-white" />
               </div>
               <div>
-                <span className="text-[10px] font-mono text-cyan-600 font-bold uppercase">
+                <span className="text-[10px] font-mono text-emerald-600 font-bold uppercase">
                   {showBulkModal
-                    ? "BULK OUTREACH CAMPAIGN"
-                    : "INDIVIDUAL OUTREACH PIPELINE"}
+                    ? "WHATSAPP BULK CAMPAIGN"
+                    : "WHATSAPP DIRECT OUTREACH"}
                 </span>
                 <h3 className="text-base font-extrabold text-slate-900">
                   {showBulkModal
@@ -1433,14 +1446,13 @@ export default function Dashboard() {
 
               <div>
                 <label className="text-[11px] font-bold text-slate-700 uppercase font-mono block mb-1">
-                  2. Custom Subject / Template Title
+                  2. Campaign Title / Subject
                 </label>
                 <input
                   type="text"
                   value={customSubject}
                   onChange={(e) => setCustomSubject(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-cyan-500"
-                  placeholder="Enter email subject or campaign title..."
                 />
               </div>
 
@@ -1591,7 +1603,6 @@ export default function Dashboard() {
                   value={pitchText}
                   onChange={(e) => setPitchText(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-cyan-500 font-sans leading-relaxed resize-none"
-                  placeholder="Personalized pitch text..."
                 />
               </div>
             </div>
@@ -1614,7 +1625,7 @@ export default function Dashboard() {
                     : handleSendSingleOutreach
                 }
                 disabled={isSendingOutreach}
-                className="w-2/3 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold shadow-md flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-75"
+                className="w-2/3 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-md flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-75"
               >
                 {isSendingOutreach ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1623,8 +1634,8 @@ export default function Dashboard() {
                 )}
                 <span>
                   {showBulkModal
-                    ? `Blast ${filteredLeads.length} Leads Now`
-                    : "Send Outreach Sequence"}
+                    ? `Send WhatsApp to ${filteredLeads.length} Leads`
+                    : "Send WhatsApp Message"}
                 </span>
               </button>
             </div>
