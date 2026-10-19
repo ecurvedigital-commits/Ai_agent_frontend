@@ -628,19 +628,6 @@ export default function Dashboard() {
   const handleSendSingleOutreach = async () => {
     setIsSendingOutreach(true);
     try {
-      if (
-        outreachChannel === "whatsapp" &&
-        activeModalLead.phone &&
-        activeModalLead.phone !== "Not Available"
-      ) {
-        const cleanPhone = activeModalLead.phone.replace(/\D/g, "");
-        const encodedMsg = encodeURIComponent(pitchText);
-        window.open(
-          `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodedMsg}`,
-          "_blank",
-        );
-      }
-
       await sendBulkOutreach(
         [activeModalLead],
         outreachChannel,
@@ -667,21 +654,6 @@ export default function Dashboard() {
     if (filteredLeads.length === 0) return;
     setIsSendingOutreach(true);
     try {
-      if (outreachChannel === "whatsapp") {
-        const validPhoneLeads = filteredLeads.filter(
-          (l) => l.phone && l.phone !== "Not Available",
-        );
-        if (validPhoneLeads.length > 0) {
-          const firstLead = validPhoneLeads[0];
-          const cleanPhone = firstLead.phone.replace(/\D/g, "");
-          const encodedMsg = encodeURIComponent(pitchText);
-          window.open(
-            `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodedMsg}`,
-            "_blank",
-          );
-        }
-      }
-
       await sendBulkOutreach(
         filteredLeads,
         outreachChannel,
