@@ -4,10 +4,10 @@ import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import WhatsAppCallback from "./pages/WhatsAppCallback";
 import SentEmails from "./pages/SentEmails";
+import SentWhatsApp from "./pages/SentWhatsApp";
 
 function App() {
   return (
-    // basename="/aiagent" add kiya hai
     <BrowserRouter basename="/aiagent">
       <Routes>
         <Route path="/" element={<Login />} />
@@ -15,8 +15,7 @@ function App() {
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/whatsapp-callback" element={<WhatsAppCallback />} />
         <Route path="/sent-emails" element={<SentEmails />} />
-
-        {/* Invalid path par redirect to root (yani /aiagent) */}
+        <Route path="/sent-whatsapp" element={<SentWhatsApp />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

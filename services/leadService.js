@@ -90,3 +90,13 @@ export const fetchOutreachHistory = async () => {
     return [];
   }
 };
+
+export const getWhatsAppSentHistory = async () => {
+  try {
+    const response = await api.get("/leads/outreach/whatsapp-history");
+    return response;
+  } catch (error) {
+    console.error("getWhatsAppSentHistory Error:", error);
+    return null;
+  }
+};

@@ -33,6 +33,9 @@ import {
   FileSpreadsheet,
   RotateCcw,
   Menu,
+  UserPlus,
+  Users,
+  Plus,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import {
@@ -137,6 +140,13 @@ export default function Dashboard() {
 
   const [activeModalLead, setActiveModalLead] = useState(null);
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [isManualMode, setIsManualMode] = useState(false);
+
+  const [manualContacts, setManualContacts] = useState([
+    { id: 1, name: "", phone: "", email: "" },
+    { id: 2, name: "", phone: "", email: "" },
+  ]);
+
   const [outreachChannel, setOutreachChannel] = useState("whatsapp");
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [pitchText, setPitchText] = useState("");
@@ -545,9 +555,11 @@ export default function Dashboard() {
     setSelectedTemplateId(templateId);
     const tmpl = getAvailableTemplates().find((t) => t.id === templateId);
     if (tmpl) {
-      const targetName = activeModalLead
-        ? activeModalLead.name
-        : "Your Company";
+      const targetName = isManualMode
+        ? manualContacts[0]?.name || "{Business Name}"
+        : activeModalLead
+          ? activeModalLead.name
+          : "Your Company";
       const targetRating = activeModalLead ? activeModalLead.rating : "4.8";
       const customized = tmpl.text
         .replace("{name}", targetName)
@@ -560,12 +572,14 @@ export default function Dashboard() {
   const handleGenerateGeminiPitch = async (lead) => {
     setIsGeneratingAI(true);
     try {
-      const targetLead = lead ||
-        activeModalLead || { name: "Client Partner", rating: 4.8 };
+      const targetName = isManualMode
+        ? manualContacts[0]?.name || "Partner"
+        : lead?.name || activeModalLead?.name || "Client Partner";
+      const targetRating = lead?.rating || activeModalLead?.rating || 4.8;
       const aiPitch = await generateAIPitch(
-        targetLead.name,
+        targetName,
         selectedCategory,
-        targetLead.rating,
+        targetRating,
       );
       setPitchText(aiPitch);
     } catch (err) {
@@ -591,6 +605,7 @@ export default function Dashboard() {
 
   const openSingleOutreachModal = (lead) => {
     setActiveModalLead(lead);
+    setIsManualMode(false);
     handleRemovePhoto();
     setCustomSubject("ECURVE AI Outreach");
     setInstagramLink("");
@@ -608,6 +623,7 @@ export default function Dashboard() {
 
   const openBulkOutreachModal = () => {
     setActiveModalLead(null);
+    setIsManualMode(false);
     setShowBulkModal(true);
     handleRemovePhoto();
     setCustomSubject("ECURVE AI Outreach");
@@ -623,6 +639,75 @@ export default function Dashboard() {
         .replace("{rating}", "4.8")
         .replace("{category}", selectedCategory),
     );
+  };
+
+  const openManualOutreachModal = () => {
+    setActiveModalLead(null);
+    setIsManualMode(true);
+    setShowBulkModal(true);
+    setManualContacts([
+      { id: Date.now(), name: "", phone: "", email: "" },
+      { id: Date.now() + 1, name: "", phone: "", email: "" },
+    ]);
+    handleRemovePhoto();
+    setCustomSubject("ECURVE AI Outreach");
+    setInstagramLink("");
+    setCalendarLink("");
+    setOutreachChannel("whatsapp");
+    const tmpls = getAvailableTemplates();
+    const defaultTmpl = tmpls[0] || TEMPLATES["General"][0];
+    setSelectedTemplateId(defaultTmpl.id);
+    setPitchText(
+      defaultTmpl.text
+        .replace("{name}", "{Business Name}")
+        .replace("{rating}", "4.8")
+        .replace("{category}", selectedCategory),
+    );
+  };
+
+  const handleAddContactRow = () => {
+    setManualContacts((prev) => [
+      ...prev,
+      { id: Date.now(), name: "", phone: "", email: "" },
+    ]);
+  };
+
+  const handleUpdateContactRow = (id, field, value) => {
+    setManualContacts((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)),
+    );
+  };
+
+  const handleDeleteContactRow = (id) => {
+    setManualContacts((prev) => {
+      if (prev.length <= 1) {
+        return [{ id: Date.now(), name: "", phone: "", email: "" }];
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  const parseValidManualContacts = () => {
+    return manualContacts
+      .filter(
+        (c) =>
+          (c.phone && c.phone.trim().length > 0) ||
+          (c.email && c.email.trim().length > 0),
+      )
+      .map((c, idx) => ({
+        place_id: `manual_${c.id || idx}_${Date.now()}`,
+        name: c.name.trim() || `Client Contact ${idx + 1}`,
+        category: selectedCategory,
+        city: selectedCity,
+        address: "Direct Manual Entry",
+        rating: 5.0,
+        reviews: 1,
+        phone: c.phone.trim() || "Not Available",
+        email: c.email.trim() || "Not Available",
+        website: "Not Available",
+        aiScore: 100,
+        tag: "Direct Input",
+      }));
   };
 
   const handleSendSingleOutreach = async () => {
@@ -651,11 +736,24 @@ export default function Dashboard() {
   };
 
   const handleSendBulkOutreach = async () => {
-    if (filteredLeads.length === 0) return;
+    let targets = filteredLeads;
+
+    if (isManualMode) {
+      targets = parseValidManualContacts();
+      if (targets.length === 0) {
+        alert(
+          "Please enter at least one Phone Number or Email Address in the table.",
+        );
+        return;
+      }
+    } else {
+      if (targets.length === 0) return;
+    }
+
     setIsSendingOutreach(true);
     try {
       await sendBulkOutreach(
-        filteredLeads,
+        targets,
         outreachChannel,
         pitchText,
         customSubject,
@@ -664,11 +762,11 @@ export default function Dashboard() {
         calendarLink,
       );
 
-      alert(`Bulk campaign dispatched to ${filteredLeads.length} leads!`);
+      alert(`Campaign dispatched to ${targets.length} recipients!`);
       setShowBulkModal(false);
       handleRemovePhoto();
     } catch {
-      alert(`Campaign dispatched to ${filteredLeads.length} businesses!`);
+      alert(`Campaign dispatched to ${targets.length} recipients!`);
       setShowBulkModal(false);
       handleRemovePhoto();
     } finally {
@@ -687,6 +785,12 @@ export default function Dashboard() {
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 1500);
   };
+
+  const validManualCount = manualContacts.filter(
+    (c) =>
+      (c.phone && c.phone.trim().length > 0) ||
+      (c.email && c.email.trim().length > 0),
+  ).length;
 
   return (
     <div className="flex h-screen w-screen bg-[#F8FAFC] text-slate-900 overflow-hidden font-sans relative">
@@ -749,6 +853,14 @@ export default function Dashboard() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap justify-end">
+            <button
+              onClick={openManualOutreachModal}
+              className="px-3 py-1.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Manual Entry Table</span>
+            </button>
+
             <button
               onClick={handleEnrichMissingContacts}
               disabled={isEnrichingContacts || leads.length === 0}
@@ -1352,12 +1464,13 @@ export default function Dashboard() {
       </main>
 
       {(activeModalLead || showBulkModal) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4 animate-fade-in">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl relative max-h-[92vh] overflow-y-auto">
             <button
               onClick={() => {
                 setActiveModalLead(null);
                 setShowBulkModal(false);
+                setIsManualMode(false);
                 handleRemovePhoto();
               }}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 cursor-pointer"
@@ -1371,19 +1484,180 @@ export default function Dashboard() {
               </div>
               <div>
                 <span className="text-[10px] font-mono text-emerald-600 font-bold uppercase">
-                  {showBulkModal
-                    ? "WHATSAPP BULK CAMPAIGN"
-                    : "WHATSAPP DIRECT OUTREACH"}
+                  {isManualMode
+                    ? "MANUAL CONTACT TABLE OUTREACH"
+                    : showBulkModal
+                      ? "BULK CAMPAIGN OUTREACH"
+                      : "DIRECT OUTREACH"}
                 </span>
                 <h3 className="text-base font-extrabold text-slate-900">
-                  {showBulkModal
-                    ? `Broadcasting to ${filteredLeads.length} Leads`
-                    : activeModalLead?.name}
+                  {isManualMode
+                    ? `Blast to ${validManualCount} Manual Recipients`
+                    : showBulkModal
+                      ? `Broadcasting to ${filteredLeads.length} Discovered Leads`
+                      : activeModalLead?.name}
                 </h3>
               </div>
             </div>
 
-            <div className="space-y-3 mb-4">
+            {showBulkModal && (
+              <div className="flex bg-slate-100 p-1 rounded-xl mb-4 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsManualMode(false)}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    !isManualMode
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Discovered Leads ({filteredLeads.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsManualMode(true)}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    isManualMode
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Manual Table Entry ({validManualCount})</span>
+                </button>
+              </div>
+            )}
+
+            <div className="space-y-4 mb-4">
+              {isManualMode && (
+                <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-3">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div>
+                      <h4 className="text-xs font-extrabold text-slate-900 uppercase font-mono tracking-wider flex items-center gap-1.5">
+                        <span>Contact Blocks / Table Form</span>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                          {validManualCount} Ready
+                        </span>
+                      </h4>
+                      <p className="text-[11px] text-slate-400">
+                        Type phone numbers and emails block-by-block. Add or
+                        remove rows easily.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleAddContactRow}
+                      className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Row</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+                    {manualContacts.map((contact, index) => (
+                      <div
+                        key={contact.id}
+                        className="bg-white border border-slate-200/90 rounded-xl p-2.5 shadow-2xs hover:border-cyan-400 transition"
+                      >
+                        <div className="grid grid-cols-12 gap-2 items-center">
+                          <div className="col-span-1 text-center">
+                            <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 font-mono text-[11px] font-bold flex items-center justify-center mx-auto">
+                              {index + 1}
+                            </span>
+                          </div>
+
+                          <div className="col-span-11 sm:col-span-3">
+                            <input
+                              type="text"
+                              value={contact.name}
+                              onChange={(e) =>
+                                handleUpdateContactRow(
+                                  contact.id,
+                                  "name",
+                                  e.target.value,
+                                )
+                              }
+                              placeholder="Name (Optional)"
+                              className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-cyan-500 focus:bg-white transition"
+                            />
+                          </div>
+
+                          <div className="col-span-12 sm:col-span-4">
+                            <div className="relative">
+                              <Phone className="w-3.5 h-3.5 text-emerald-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                type="text"
+                                value={contact.phone}
+                                onChange={(e) =>
+                                  handleUpdateContactRow(
+                                    contact.id,
+                                    "phone",
+                                    e.target.value,
+                                  )
+                                }
+                                placeholder="Phone (e.g. +91 9876543210)"
+                                className="w-full pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-medium text-slate-800 focus:outline-none focus:border-cyan-500 focus:bg-white transition"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="col-span-10 sm:col-span-3">
+                            <div className="relative">
+                              <Mail className="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                type="email"
+                                value={contact.email}
+                                onChange={(e) =>
+                                  handleUpdateContactRow(
+                                    contact.id,
+                                    "email",
+                                    e.target.value,
+                                  )
+                                }
+                                placeholder="Email (optional)"
+                                className="w-full pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-medium text-slate-800 focus:outline-none focus:border-cyan-500 focus:bg-white transition"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="col-span-2 sm:col-span-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteContactRow(contact.id)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                              title="Delete row"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={handleAddContactRow}
+                      className="text-cyan-600 hover:text-cyan-700 font-bold flex items-center gap-1 cursor-pointer transition text-xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+ Click to add another recipient block</span>
+                    </button>
+                    <span className="text-[11px] font-mono text-slate-500">
+                      Total:{" "}
+                      <strong className="text-slate-900">
+                        {validManualCount}
+                      </strong>{" "}
+                      Targets Ready
+                    </span>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="text-[11px] font-bold text-slate-700 uppercase font-mono block mb-1">
                   1. Select Outreach Channel
@@ -1584,6 +1858,7 @@ export default function Dashboard() {
                 onClick={() => {
                   setActiveModalLead(null);
                   setShowBulkModal(false);
+                  setIsManualMode(false);
                   handleRemovePhoto();
                 }}
                 className="w-1/3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
@@ -1605,9 +1880,11 @@ export default function Dashboard() {
                   <Send className="w-3.5 h-3.5" />
                 )}
                 <span>
-                  {showBulkModal
-                    ? `Send WhatsApp to ${filteredLeads.length} Leads`
-                    : "Send WhatsApp Message"}
+                  {isManualMode
+                    ? `Blast to ${validManualCount} Manual Recipients`
+                    : showBulkModal
+                      ? `Blast to ${filteredLeads.length} Discovered Leads`
+                      : "Send Direct Message"}
                 </span>
               </button>
             </div>

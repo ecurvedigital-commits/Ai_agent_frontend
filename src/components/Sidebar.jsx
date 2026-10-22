@@ -1,9 +1,10 @@
 import React from "react";
-import { useNavigate, useLocation } from "react-router-dom"; // useLocation add kiya
+import { useNavigate, useLocation } from "react-router-dom";
 import {
   Target,
   MessageSquareText,
-  Mail, // Naya Icon Import
+  Mail,
+  Send,
   Bot,
   Sparkles,
   Radio,
@@ -13,14 +14,13 @@ import logo from "../assets/logo.png";
 
 export default function Sidebar({ onCloseMobile }) {
   const navigate = useNavigate();
-  const location = useLocation(); // Current route pata karne ke liye
+  const location = useLocation();
 
   const handleNavClick = (path) => {
     navigate(path);
     if (onCloseMobile) onCloseMobile();
   };
 
-  // Helper function check karne ke liye ki konsa path active hai
   const isActive = (path) => location.pathname === path;
 
   return (
@@ -73,7 +73,6 @@ export default function Sidebar({ onCloseMobile }) {
         </div>
 
         <nav className="p-3 space-y-1 mt-2">
-          {/* Dashboard Link */}
           <a
             href="#"
             onClick={(e) => {
@@ -105,7 +104,6 @@ export default function Sidebar({ onCloseMobile }) {
             </span>
           </a>
 
-          {/* WhatsApp Callback Link */}
           <a
             href="#"
             onClick={(e) => {
@@ -139,7 +137,6 @@ export default function Sidebar({ onCloseMobile }) {
             </span>
           </a>
 
-          {/* Sent Emails Link */}
           <a
             href="#"
             onClick={(e) => {
@@ -170,6 +167,37 @@ export default function Sidebar({ onCloseMobile }) {
               }`}
             >
               OUTBOX
+            </span>
+          </a>
+
+          <a
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              handleNavClick("/sent-whatsapp");
+            }}
+            className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition cursor-pointer ${
+              isActive("/sent-whatsapp")
+                ? "bg-slate-900 text-white shadow-xs font-semibold"
+                : "text-slate-600 hover:bg-slate-100/80 font-medium"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <Send
+                className={`w-4 h-4 ${
+                  isActive("/sent-whatsapp") ? "text-teal-400" : "text-teal-500"
+                }`}
+              />
+              <span>Sent WhatsApp</span>
+            </div>
+            <span
+              className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold border ${
+                isActive("/sent-whatsapp")
+                  ? "bg-teal-500/20 text-teal-300 border-transparent"
+                  : "bg-teal-50 text-teal-700 border-teal-200"
+              }`}
+            >
+              SENT
             </span>
           </a>
         </nav>
