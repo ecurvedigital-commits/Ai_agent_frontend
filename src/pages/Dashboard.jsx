@@ -117,11 +117,9 @@ const TEMPLATES = {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const [selectedCity, setSelectedCity] = useState("Delhi");
-  const [selectedCategory, setSelectedCategory] = useState(
-    "Real Estate & Builders",
-  );
-  const [citySearchInput, setCitySearchInput] = useState("Delhi");
+  const [selectedCity, setSelectedCity] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const [citySearchInput, setCitySearchInput] = useState("");
   const [citySuggestions, setCitySuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
@@ -201,6 +199,11 @@ export default function Dashboard() {
     } finally {
       setIsScanning(false);
     }
+  };
+
+  const handleSearch = () => {
+    if (!selectedCity || !selectedCategory || isScanning) return;
+    fetchLeads(selectedCity, selectedCategory);
   };
 
   const handleEnrichMissingContacts = async () => {
@@ -288,10 +291,6 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    fetchLeads(selectedCity, selectedCategory);
-  }, []);
-
-  useEffect(() => {
     const loadCategories = async () => {
       try {
         const data = await fetchCategorySuggestions();
@@ -339,7 +338,6 @@ export default function Dashboard() {
     setSelectedCity(cityName);
     setCitySearchInput(cityName);
     setShowSuggestions(false);
-    fetchLeads(cityName, selectedCategory);
   };
 
   const handleExcelUpload = async (e) => {
@@ -539,11 +537,11 @@ export default function Dashboard() {
 
   const handleResetDashboard = () => {
     setIsCustomExcelLoaded(false);
-    setSelectedCity("Delhi");
-    setCitySearchInput("Delhi");
-    setSelectedCategory("Real Estate & Builders");
+    setSelectedCity("");
+    setCitySearchInput("");
+    setSelectedCategory("");
     setFilterHotOnly(false);
-    fetchLeads("Delhi", "Real Estate & Builders");
+    setLeads([]);
   };
 
   const getAvailableTemplates = () => {
@@ -570,20 +568,37 @@ export default function Dashboard() {
   };
 
   const handleGenerateGeminiPitch = async (lead) => {
+    const targetName = isManualMode
+      ? manualContacts[0]?.name?.trim() || "Partner"
+      : lead?.name || activeModalLead?.name || "Client Partner";
+    const targetCategory = (
+      lead?.category ||
+      activeModalLead?.category ||
+      selectedCategory ||
+      ""
+    ).trim();
+
+    if (!targetCategory) {
+      alert("Please select a business category before generating an AI pitch.");
+      return;
+    }
+
     setIsGeneratingAI(true);
     try {
-      const targetName = isManualMode
-        ? manualContacts[0]?.name || "Partner"
-        : lead?.name || activeModalLead?.name || "Client Partner";
       const targetRating = lead?.rating || activeModalLead?.rating || 4.8;
       const aiPitch = await generateAIPitch(
         targetName,
-        selectedCategory,
+        targetCategory,
         targetRating,
       );
       setPitchText(aiPitch);
     } catch (err) {
       console.error(err);
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Unable to generate the AI pitch. Please try again.",
+      );
     } finally {
       setIsGeneratingAI(false);
     }
@@ -793,7 +808,7 @@ export default function Dashboard() {
   ).length;
 
   return (
-    <div className="flex h-screen w-screen bg-[#F8FAFC] text-slate-900 overflow-hidden font-sans relative">
+    <div className="flex h-dvh w-full bg-[#F8FAFC] text-slate-900 overflow-hidden font-sans relative">
       <div className="h-full z-35 shrink-0 hidden lg:block">
         <Sidebar />
       </div>
@@ -806,7 +821,7 @@ export default function Dashboard() {
       )}
 
       <div
-        className={`fixed inset-y-0 left-0 z-50 w-72 bg-white shadow-2xl transform transition-transform duration-300 ease-in-out lg:hidden flex flex-col ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-white shadow-2xl transform transition-transform duration-300 ease-in-out lg:hidden flex flex-col ${
           mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -826,9 +841,9 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <main className="flex-1 flex flex-col h-screen overflow-hidden">
-        <header className="px-4 sm:px-6 py-3 bg-white/95 backdrop-blur-md border-b border-slate-200/90 flex items-center justify-between shrink-0 z-20 gap-2">
-          <div className="flex items-center gap-2.5">
+      <main className="flex-1 min-w-0 flex flex-col h-dvh overflow-hidden">
+        <header className="px-3 sm:px-6 py-3 bg-white/95 backdrop-blur-md border-b border-slate-200/90 flex flex-col sm:flex-row sm:items-center sm:justify-between shrink-0 z-20 gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={() => setMobileSidebarOpen(true)}
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 lg:hidden cursor-pointer transition"
@@ -852,10 +867,10 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap justify-end">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2.5 sm:flex-wrap sm:justify-end">
             <button
               onClick={openManualOutreachModal}
-              className="px-3 py-1.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer"
+              className="px-2 sm:px-3 py-2 sm:py-1.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white text-[11px] sm:text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>Manual Entry Table</span>
@@ -883,7 +898,7 @@ export default function Dashboard() {
               onClick={() =>
                 excelInputRef.current && excelInputRef.current.click()
               }
-              className="px-3 py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer"
+              className="px-2 sm:px-3 py-2 sm:py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-[11px] sm:text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Upload Excel</span>
@@ -907,16 +922,16 @@ export default function Dashboard() {
             <button
               onClick={openBulkOutreachModal}
               disabled={filteredLeads.length === 0}
-              className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+              className="px-2 sm:px-3 py-2 sm:py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] sm:text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Blast ({filteredLeads.length})</span>
             </button>
 
             <button
-              onClick={() => fetchLeads(selectedCity, selectedCategory)}
-              disabled={isScanning}
-              className="px-3.5 py-1.5 bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-1.5 transition cursor-pointer disabled:opacity-75"
+              onClick={handleSearch}
+              disabled={!selectedCity || !selectedCategory || isScanning}
+              className="px-2 sm:px-3.5 py-2 sm:py-1.5 bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-[11px] sm:text-xs font-bold rounded-xl shadow-md flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-75"
             >
               {isScanning ? (
                 <>
@@ -1093,7 +1108,10 @@ export default function Dashboard() {
                   <input
                     type="text"
                     value={citySearchInput}
-                    onChange={(e) => setCitySearchInput(e.target.value)}
+                    onChange={(e) => {
+                      setCitySearchInput(e.target.value);
+                      setSelectedCity("");
+                    }}
                     onFocus={() => {
                       if (citySuggestions.length > 0) setShowSuggestions(true);
                     }}
@@ -1173,10 +1191,10 @@ export default function Dashboard() {
                     value={selectedCategory}
                     onChange={(e) => {
                       setSelectedCategory(e.target.value);
-                      fetchLeads(selectedCity, e.target.value);
                     }}
                     className="w-full px-4 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-500/10 focus:bg-white transition cursor-pointer"
                   >
+                    <option value="">Select a category</option>
                     {categories.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
@@ -1199,6 +1217,26 @@ export default function Dashboard() {
                   </span>
                 </div>
               </div>
+            </div>
+
+            <div className="flex justify-end pt-4">
+              <button
+                onClick={handleSearch}
+                disabled={!selectedCity || !selectedCategory || isScanning}
+                className="px-5 py-2.5 bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-sm font-bold rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isScanning ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Searching...</span>
+                  </>
+                ) : (
+                  <>
+                    <Search className="w-4 h-4" />
+                    <span>Search Leads</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
 
@@ -1730,6 +1768,26 @@ export default function Dashboard() {
                   />
                 </div>
               </div>
+
+              {!activeModalLead && (
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 uppercase font-mono block mb-1">
+                    Business Category (required for AI pitch)
+                  </label>
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => setSelectedCategory(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-cyan-500 cursor-pointer"
+                  >
+                    <option value="">Select a category</option>
+                    {categories.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="text-[11px] font-bold text-slate-700 uppercase font-mono block mb-1">

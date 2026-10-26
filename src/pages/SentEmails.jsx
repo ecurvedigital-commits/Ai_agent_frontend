@@ -101,7 +101,7 @@ export default function SentEmails() {
   useEffect(() => setCurrentPage(1), [searchQuery]);
 
   return (
-    <div className="flex h-screen w-screen bg-slate-50 overflow-hidden relative">
+    <div className="flex h-dvh w-full bg-slate-50 overflow-hidden relative">
       {/* Desktop Sidebar */}
       <div className="hidden lg:block h-full shrink-0 z-30">
         <Sidebar />
@@ -135,7 +135,7 @@ export default function SentEmails() {
         </div>
       </div>
 
-      <div className="flex-1 flex flex-col h-full overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
         <header className="h-16 bg-white border-b border-slate-200/80 px-4 lg:px-6 flex items-center justify-between shrink-0 gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -151,9 +151,9 @@ export default function SentEmails() {
           </div>
         </header>
 
-        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden p-3 lg:p-6 gap-4 lg:gap-6">
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden p-3 lg:p-6 gap-4 lg:gap-6">
           {/* Left Panel */}
-          <div className="w-full lg:w-80 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-xs h-[45vh] lg:h-auto shrink-0">
+          <div className="w-full lg:w-80 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-xs h-[35vh] min-h-56 lg:h-auto shrink-0">
             <div className="p-3 border-b border-slate-100">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -224,7 +224,7 @@ export default function SentEmails() {
           </div>
 
           {/* Right Panel */}
-          <div className="flex-1 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-xs relative h-[50vh] lg:h-auto">
+          <div className="flex-1 min-h-[50vh] lg:min-h-0 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-xs relative h-[55vh] lg:h-auto shrink-0 lg:shrink">
             {filteredLogs.length > 0 ? (
               <>
                 <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">

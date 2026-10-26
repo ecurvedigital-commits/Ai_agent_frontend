@@ -79,7 +79,7 @@ export default function Login() {
   };
 
   return (
-    <div className="h-screen w-screen bg-[#F1F5F9] text-slate-800 flex flex-col justify-between overflow-hidden select-none font-sans relative">
+    <div className="min-h-dvh w-full bg-[#F1F5F9] text-slate-800 flex flex-col overflow-x-hidden select-none font-sans relative">
       <div
         className="absolute inset-0 opacity-[0.04] pointer-events-none"
         style={{
@@ -94,7 +94,7 @@ export default function Login() {
       <div className="absolute top-0 right-0 w-48 h-12 bg-[repeating-linear-gradient(45deg,#0284c7_0,#0284c7_2px,transparent_0,transparent_10px)] opacity-10 pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-48 h-12 bg-[repeating-linear-gradient(45deg,#0284c7_0,#0284c7_2px,transparent_0,transparent_10px)] opacity-10 pointer-events-none" />
 
-      <header className="w-full px-5 py-2.5 flex items-center justify-between border-b border-slate-200/90 bg-white/80 backdrop-blur-md z-30">
+      <header className="w-full px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 border-b border-slate-200/90 bg-white/80 backdrop-blur-md z-30">
         <div className="flex items-center gap-3">
           <img
             src={logo}
@@ -102,7 +102,7 @@ export default function Login() {
             className="h-8 w-auto object-contain"
           />
           <div className="h-4 w-px bg-slate-300 mx-1 hidden sm:block" />
-          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">
+          <div className="hidden sm:flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">
             <span className="w-2 h-2 bg-cyan-500 rounded-xs animate-ping" />
             <span>APEX ROBOTIC ENGINE // PROTOCOL: TITAN-9</span>
           </div>
@@ -126,7 +126,7 @@ export default function Login() {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-[1040px] mx-auto px-4 py-2 sm:py-3 flex items-center justify-center z-20">
+      <main className="flex-1 w-full max-w-[1040px] mx-auto px-3 sm:px-4 py-4 sm:py-3 flex items-center justify-center z-20">
         <div className="w-full bg-white/95 backdrop-blur-2xl border-2 border-slate-200/90 rounded-2xl shadow-[0_25px_70px_-15px_rgba(2,132,199,0.12)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 relative">
           <div className="absolute top-2 left-2 text-cyan-600/70 font-mono text-[9px] pointer-events-none">
             ◤ SYS_CORE.01
@@ -135,7 +135,7 @@ export default function Login() {
             TARGET_LOCK ◢
           </div>
 
-          <div className="lg:col-span-6 p-6 sm:p-7 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-200">
+          <div className="lg:col-span-6 p-4 sm:p-7 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-200">
             <div>
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-cyan-100/60 border border-cyan-300 text-cyan-800 text-[10px] font-mono font-bold tracking-widest uppercase mb-2">
                 <Terminal className="w-3 h-3 text-cyan-600" />
@@ -268,7 +268,7 @@ export default function Login() {
             </div>
           </div>
 
-          <div className="lg:col-span-6 bg-gradient-to-b from-slate-50 via-cyan-50/20 to-slate-100/50 p-6 sm:p-7 flex flex-col justify-between items-center relative overflow-hidden">
+          <div className="hidden md:flex lg:col-span-6 bg-gradient-to-b from-slate-50 via-cyan-50/20 to-slate-100/50 p-6 sm:p-7 flex-col justify-between items-center relative overflow-hidden">
             <div className="w-full flex items-center justify-between font-mono text-[10px] text-slate-500 border-b border-slate-200/80 pb-2">
               <div className="flex items-center gap-1.5 text-cyan-600 font-bold">
                 <Crosshair
@@ -376,7 +376,7 @@ export default function Login() {
         </div>
       )}
 
-      <footer className="w-full px-5 py-2 border-t border-slate-200 bg-white/70 backdrop-blur-md flex items-center justify-between text-[10px] font-mono text-slate-500 z-30">
+      <footer className="w-full px-3 sm:px-5 py-2 border-t border-slate-200 bg-white/70 backdrop-blur-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1 sm:gap-3 text-[9px] sm:text-[10px] font-mono text-slate-500 z-30">
         <div>
           <span>ECURVE ROBOTICS DIVISION // CORE v2.6.4</span>
         </div>

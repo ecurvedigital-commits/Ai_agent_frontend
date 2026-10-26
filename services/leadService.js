@@ -3,8 +3,8 @@ import api from "../api/axios";
 export const searchLeads = async (city, category) => {
   try {
     const payload = {
-      city: city || "Delhi",
-      category: category || "Real Estate & Builders",
+      city,
+      category,
     };
     const response = await api.post("/leads/search", payload);
     return response.data?.data || response.data || [];
@@ -40,18 +40,25 @@ export const fetchCategorySuggestions = async (query = "") => {
 };
 
 export const generateAIPitch = async (businessName, category, rating) => {
+  const normalizedBusinessName = businessName?.trim();
+  const normalizedCategory = category?.trim();
+
+  if (!normalizedBusinessName || !normalizedCategory) {
+    throw new Error("Business name and category are required to generate a pitch.");
+  }
+
   try {
     const response = await api.post("/leads/generate-pitch", {
-      businessName,
-      category,
+      businessName: normalizedBusinessName,
+      category: normalizedCategory,
       rating,
     });
     return (
       response.data?.pitch ||
-      `Hello ${businessName}! Noticed your impressive ${rating}★ reputation in ${category}. ECURVE AI helps top brands automate client pipelines and 3x monthly appointments. Let's connect!`
+      `Hello ${normalizedBusinessName}! Noticed your impressive ${rating}★ reputation in ${normalizedCategory}. ECURVE AI helps top brands automate client pipelines and 3x monthly appointments. Let's connect!`
     );
   } catch {
-    return `Hello ${businessName}! Noticed your impressive ${rating}★ reputation in ${category}. ECURVE AI helps top brands automate client pipelines and 3x monthly appointments. Let's connect!`;
+    return `Hello ${normalizedBusinessName}! Noticed your impressive ${rating}★ reputation in ${normalizedCategory}. ECURVE AI helps top brands automate client pipelines and 3x monthly appointments. Let's connect!`;
   }
 };
 
@@ -80,7 +87,7 @@ export const sendBulkOutreach = async (
   return response.data;
 };
 
-// 👇 Nayi API: Outreach History fetch karne ke liye
+
 export const fetchOutreachHistory = async () => {
   try {
     const response = await api.get("/leads/outreach/history");

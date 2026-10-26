@@ -96,7 +96,7 @@ export default function WhatsAppCallback() {
   const activeChat = filteredChats[selectedChat] || filteredChats[0] || null;
 
   return (
-    <div className="flex h-screen w-screen bg-slate-50 overflow-hidden">
+    <div className="flex h-dvh w-full bg-slate-50 overflow-hidden">
       <div className="hidden lg:block h-full">
         <Sidebar />
       </div>
@@ -119,7 +119,7 @@ export default function WhatsAppCallback() {
         </div>
       )}
 
-      <div className="flex-1 flex flex-col h-full overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
         <header className="h-16 bg-white border-b border-slate-200/80 px-4 lg:px-6 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <button
@@ -146,8 +146,8 @@ export default function WhatsAppCallback() {
           </button>
         </header>
 
-        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden p-3 lg:p-6 gap-4 lg:gap-6">
-          <div className="w-full lg:w-80 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-xs h-48 lg:h-auto shrink-0">
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden p-3 lg:p-6 gap-4 lg:gap-6">
+          <div className="w-full lg:w-80 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-xs h-48 min-h-48 lg:h-auto shrink-0">
             <div className="p-3 border-b border-slate-100">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -204,7 +204,7 @@ export default function WhatsAppCallback() {
             </div>
           </div>
 
-          <div className="flex-1 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-xs">
+          <div className="flex-1 min-h-[55vh] lg:min-h-0 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-xs shrink-0 lg:shrink">
             {activeChat ? (
               <>
                 <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-white">
@@ -234,7 +234,7 @@ export default function WhatsAppCallback() {
                       className={`flex flex-col ${msg.sender === "operator" ? "items-end" : "items-start"}`}
                     >
                       <div
-                        className={`max-w-xs sm:max-w-md px-4 py-2.5 rounded-2xl text-xs shadow-2xs ${
+                        className={`max-w-[85%] sm:max-w-md px-4 py-2.5 rounded-2xl text-xs shadow-2xs ${
                           msg.sender === "operator"
                             ? "bg-slate-900 text-white rounded-br-xs"
                             : "bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs"
@@ -263,11 +263,11 @@ export default function WhatsAppCallback() {
                     value={messageInput}
                     onChange={(e) => setMessageInput(e.target.value)}
                     placeholder="Type your WhatsApp message..."
-                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs focus:outline-none focus:border-cyan-500"
+                    className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 sm:px-4 py-2.5 text-xs focus:outline-none focus:border-cyan-500"
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer shadow-xs"
+                    className="px-3 sm:px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer shadow-xs shrink-0"
                   >
                     <span>Send</span>
                     <Send className="w-3.5 h-3.5" />

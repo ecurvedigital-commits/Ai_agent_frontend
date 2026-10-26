@@ -17,14 +17,20 @@ import {
   ExternalLink,
   Eye,
   Image as ImageIcon,
+  ChevronLeft,
+  ChevronRight,
+  Menu,
 } from "lucide-react";
 
 export default function SentWhatsApp() {
+  const itemsPerPage = 10;
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logs, setLogs] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [uniqueCount, setUniqueCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedLog, setSelectedLog] = useState(null);
   const [copiedPhone, setCopiedPhone] = useState(null);
   const [copiedMsg, setCopiedMsg] = useState(false);
@@ -41,6 +47,7 @@ export default function SentWhatsApp() {
       setTotalCount(0);
       setUniqueCount(0);
     }
+    setCurrentPage(1);
     setLoading(false);
   };
 
@@ -70,23 +77,58 @@ export default function SentWhatsApp() {
       message.toLowerCase().includes(query)
     );
   });
+  const totalPages = Math.ceil(filteredLogs.length / itemsPerPage);
+  const paginatedLogs = filteredLogs.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage,
+  );
+  const firstVisibleLog =
+    filteredLogs.length === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1;
+  const lastVisibleLog = Math.min(
+    currentPage * itemsPerPage,
+    filteredLogs.length,
+  );
 
   return (
-    <div className="flex h-screen bg-slate-50 overflow-hidden font-sans">
-      <Sidebar />
+    <div className="flex h-dvh w-full bg-slate-50 overflow-hidden font-sans">
+      <div className="hidden lg:block h-full shrink-0">
+        <Sidebar />
+      </div>
 
-      <main className="flex-1 flex flex-col h-full overflow-hidden">
-        <header className="bg-white border-b border-slate-200/80 px-6 py-4 flex items-center justify-between shrink-0">
-          <div>
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative z-10 w-72 max-w-[85vw] h-full bg-white shadow-2xl">
+            <Sidebar onCloseMobile={() => setMobileMenuOpen(false)} />
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+        <header className="bg-white border-b border-slate-200/80 px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open navigation menu"
+                className="lg:hidden p-2 -ml-2 text-slate-700 hover:bg-slate-100 rounded-xl"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
               <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600">
                 <Send className="w-4 h-4" />
               </div>
-              <div>
-                <h1 className="text-base font-bold text-slate-900 tracking-tight">
+              <div className="min-w-0">
+                <h1 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate">
                   WhatsApp Outbox History
                 </h1>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 hidden sm:block">
                   Real-time log of successfully delivered WhatsApp campaigns
                 </p>
               </div>
@@ -96,7 +138,7 @@ export default function SentWhatsApp() {
           <button
             onClick={fetchHistory}
             disabled={loading}
-            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer shadow-xs disabled:opacity-50"
+            className="flex items-center gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer shadow-xs disabled:opacity-50 shrink-0"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 text-slate-500 ${loading ? "animate-spin" : ""}`}
@@ -105,7 +147,7 @@ export default function SentWhatsApp() {
           </button>
         </header>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 min-w-0 overflow-y-auto p-3 sm:p-6 space-y-4 sm:space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-4">
               <div className="w-11 h-11 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600 shrink-0">
@@ -158,17 +200,21 @@ export default function SentWhatsApp() {
                   type="text"
                   placeholder="Search by phone, name or message..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 focus:bg-white transition"
                 />
               </div>
 
               <div className="text-xs text-slate-500 font-medium">
-                Showing {filteredLogs.length} of {logs.length} entries
+                Showing {firstVisibleLog}-{lastVisibleLog} of{" "}
+                {filteredLogs.length} entries
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs text-slate-600">
                 <thead className="bg-slate-50/75 border-b border-slate-100 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                   <tr>
@@ -202,7 +248,7 @@ export default function SentWhatsApp() {
                       </td>
                     </tr>
                   ) : (
-                    filteredLogs.map((log) => (
+                    paginatedLogs.map((log) => (
                       <tr
                         key={log._id}
                         className="hover:bg-slate-50/80 transition"
@@ -314,13 +360,142 @@ export default function SentWhatsApp() {
                 </tbody>
               </table>
             </div>
+            <div className="md:hidden divide-y divide-slate-100">
+              {loading ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-teal-600" />
+                  Loading dispatch records...
+                </div>
+              ) : filteredLogs.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  No WhatsApp message records found.
+                </div>
+              ) : (
+                paginatedLogs.map((log) => (
+                  <article key={log._id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 truncate">
+                          {log.name || "N/A"}
+                        </p>
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <Phone className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                          <span className="text-xs font-mono text-slate-700">
+                            {log.phone}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(log.phone, "phone")}
+                            aria-label="Copy phone number"
+                            className="p-1 text-slate-400 hover:text-slate-700"
+                          >
+                            {copiedPhone === log.phone ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold border shrink-0 ${
+                          log.status === "Success"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3 h-3" />
+                        {log.status || "Success"}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLog(log)}
+                      className="block w-full text-left text-xs leading-relaxed text-slate-600 line-clamp-3"
+                    >
+                      {log.message || "Outreach Pitch"}
+                    </button>
+
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                      <span className="inline-flex items-center gap-1 min-w-0">
+                        <Calendar className="w-3 h-3 shrink-0" />
+                        <span className="truncate">
+                          {log.createdAt
+                            ? new Date(log.createdAt).toLocaleString("en-IN", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })
+                            : "N/A"}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {log.mediaUrl && (
+                          <a
+                            href={log.mediaUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-teal-600"
+                          >
+                            <ImageIcon className="w-3 h-3" />
+                            Media
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLog(log)}
+                          className="inline-flex items-center gap-1 text-slate-600"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Details
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+            {totalPages > 1 && (
+              <div className="p-3 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50">
+                <span className="text-[10px] sm:text-xs font-medium text-slate-500">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentPage((page) => Math.max(1, page - 1))
+                    }
+                    disabled={currentPage === 1}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentPage((page) => Math.min(totalPages, page + 1))
+                    }
+                    disabled={currentPage === totalPages}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    Next
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </main>
 
       {selectedLog && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-xl overflow-hidden flex flex-col">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90dvh] border border-slate-200 shadow-xl overflow-hidden flex flex-col">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
@@ -343,7 +518,7 @@ export default function SentWhatsApp() {
               </button>
             </div>
 
-            <div className="p-5 space-y-4 text-xs">
+            <div className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto">
               <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200/60">
                 <div>
                   <p className="text-slate-400 text-[10px] uppercase font-bold tracking-wider">
