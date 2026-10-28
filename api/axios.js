@@ -1,9 +1,7 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL:
-    import.meta.env.VITE_API_BASE_URL ||
-    "https://ai-agent-backend-w31u.onrender.com/api",
+  baseURL: "https://ai-agent-backend-w31u.onrender.com/api",
   timeout: 300000,
   headers: {
     "Content-Type": "application/json",

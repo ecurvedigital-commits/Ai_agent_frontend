@@ -34,6 +34,9 @@ export default function SentWhatsApp() {
   const [selectedLog, setSelectedLog] = useState(null);
   const [copiedPhone, setCopiedPhone] = useState(null);
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const deliveryStatusCount = logs.filter(
+    (item) => item.deliveryStatus || item.delivery_status,
+  ).length;
 
   const fetchHistory = async () => {
     setLoading(true);
@@ -129,7 +132,7 @@ export default function SentWhatsApp() {
                   WhatsApp Outbox History
                 </h1>
                 <p className="text-xs text-slate-500 hidden sm:block">
-                  Real-time log of successfully delivered WhatsApp campaigns
+                  Dispatch history with delivery status reported by Meta
                 </p>
               </div>
             </div>
@@ -183,10 +186,10 @@ export default function SentWhatsApp() {
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Delivery Rate
+                  Delivery Status Available
                 </p>
                 <p className="text-2xl font-extrabold text-slate-900 mt-0.5">
-                  100%
+                  {deliveryStatusCount}
                 </p>
               </div>
             </div>
@@ -222,7 +225,7 @@ export default function SentWhatsApp() {
                     <th className="py-3 px-4">Recipient Name</th>
                     <th className="py-3 px-4">Dispatched Message</th>
                     <th className="py-3 px-4">Media</th>
-                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Delivery Status</th>
                     <th className="py-3 px-4 text-right">Sent Timestamp</th>
                     <th className="py-3 px-4 text-center">Action</th>
                   </tr>
@@ -315,16 +318,45 @@ export default function SentWhatsApp() {
                         </td>
 
                         <td className="py-3.5 px-4">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                              log.status === "Success"
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                : "bg-rose-50 text-rose-700 border-rose-200"
-                            }`}
-                          >
-                            <CheckCircle2 className="w-3 h-3" />
-                            {log.status || "Success"}
-                          </span>
+                          <div className="space-y-1">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                                ["delivered", "read"].includes(
+                                  String(
+                                    log.deliveryStatus ||
+                                      log.delivery_status ||
+                                      "",
+                                  ).toLowerCase(),
+                                )
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : ["failed", "undelivered"].includes(
+                                        String(
+                                          log.deliveryStatus ||
+                                            log.delivery_status ||
+                                            "",
+                                        ).toLowerCase(),
+                                      )
+                                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                                    : "bg-slate-50 text-slate-600 border-slate-200"
+                              }`}
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              {log.deliveryStatus ||
+                                log.delivery_status ||
+                                "Status unavailable"}
+                            </span>
+                            {(log.deliveryErrors || log.delivery_errors) && (
+                              <p className="max-w-48 text-[10px] text-rose-600">
+                                {typeof (log.deliveryErrors ||
+                                  log.delivery_errors) === "string"
+                                  ? log.deliveryErrors || log.delivery_errors
+                                  : JSON.stringify(
+                                      log.deliveryErrors ||
+                                        log.delivery_errors,
+                                    )}
+                              </p>
+                            )}
+                          </div>
                         </td>
 
                         <td className="py-3.5 px-4 text-right">
@@ -398,16 +430,23 @@ export default function SentWhatsApp() {
                         </div>
                       </div>
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold border shrink-0 ${
-                          log.status === "Success"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-rose-50 text-rose-700 border-rose-200"
-                        }`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold border shrink-0 bg-slate-50 text-slate-600 border-slate-200"
                       >
-                        <CheckCircle2 className="w-3 h-3" />
-                        {log.status || "Success"}
+                        {log.deliveryStatus ||
+                          log.delivery_status ||
+                          "Status unavailable"}
                       </span>
                     </div>
+                    {(log.deliveryErrors || log.delivery_errors) && (
+                      <p className="text-[11px] text-rose-600">
+                        {typeof (log.deliveryErrors || log.delivery_errors) ===
+                        "string"
+                          ? log.deliveryErrors || log.delivery_errors
+                          : JSON.stringify(
+                              log.deliveryErrors || log.delivery_errors,
+                            )}
+                      </p>
+                    )}
 
                     <button
                       type="button"
@@ -538,10 +577,12 @@ export default function SentWhatsApp() {
                 </div>
                 <div>
                   <p className="text-slate-400 text-[10px] uppercase font-bold tracking-wider">
-                    Status
+                    Delivery Status
                   </p>
-                  <span className="inline-block mt-0.5 font-bold text-emerald-600">
-                    {selectedLog.status}
+                  <span className="inline-block mt-0.5 font-bold text-slate-700">
+                    {selectedLog.deliveryStatus ||
+                      selectedLog.delivery_status ||
+                      "Status unavailable"}
                   </span>
                 </div>
                 <div>
@@ -555,6 +596,27 @@ export default function SentWhatsApp() {
                   </p>
                 </div>
               </div>
+
+              {(selectedLog.deliveryErrors ||
+                selectedLog.delivery_errors) && (
+                <div>
+                  <p className="text-slate-500 font-bold uppercase tracking-wider text-[10px] mb-1">
+                    Delivery Errors
+                  </p>
+                  <pre className="whitespace-pre-wrap break-words p-3 bg-rose-50 border border-rose-100 rounded-xl text-rose-700">
+                    {typeof (selectedLog.deliveryErrors ||
+                      selectedLog.delivery_errors) === "string"
+                      ? selectedLog.deliveryErrors ||
+                        selectedLog.delivery_errors
+                      : JSON.stringify(
+                          selectedLog.deliveryErrors ||
+                            selectedLog.delivery_errors,
+                          null,
+                          2,
+                        )}
+                  </pre>
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
