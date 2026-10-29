@@ -19,11 +19,20 @@ export const fetchWhatsappSendHistory = async () => {
 };
 
 export const fetchWhatsappReplies = async () => {
-  try {
-    const response = await api.get("/whatsapp/replies");
-    return response.data?.data || response.data || [];
-  } catch (error) {
-    console.error("fetchWhatsappReplies Error:", error);
-    return [];
+  const response = await api.get("/whatsapp/replies");
+  const payload = response?.data ?? response;
+
+  if (Array.isArray(payload)) {
+    return payload;
   }
+
+  if (Array.isArray(payload?.data)) {
+    return payload.data;
+  }
+
+  if (payload?.success === false) {
+    throw new Error(payload.message || "Failed to fetch WhatsApp replies");
+  }
+
+  throw new Error("Unexpected WhatsApp replies response");
 };

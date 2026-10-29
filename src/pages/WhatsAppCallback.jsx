@@ -11,53 +11,109 @@ import {
 import Sidebar from "../components/Sidebar";
 import { fetchWhatsappReplies } from "../../services/whatsapp.service";
 
+const getReplyText = (item) => {
+  const candidates = [
+    item.message?.text?.body,
+    item.message?.text,
+    item.message?.body,
+    item.message,
+    item.text?.body,
+    item.text,
+    item.tag,
+  ];
+  const text = candidates.find(
+    (value) => typeof value === "string" && value.trim(),
+  );
+
+  return text?.replace(/^REPLIED:\s*/i, "").trim() || "Message received";
+};
+
+const getMessageDate = (item) => {
+  const date = new Date(item.createdAt || item.updatedAt || Date.now());
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+};
+
+const formatTime = (date) =>
+  date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
 export default function WhatsAppCallback() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [selectedChat, setSelectedChat] = useState(0);
+  const [selectedChat, setSelectedChat] = useState("");
   const [messageInput, setMessageInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const loadReplies = async () => {
     try {
       const data = await fetchWhatsappReplies();
-      if (Array.isArray(data) && data.length > 0) {
-        setChats((prevChats) => {
-          return data.map((item, idx) => {
-            const replyText = item.tag
-              ? item.tag.replace(/^REPLIED:\s*/i, "")
-              : "Message received";
-            const formattedTime = new Date(
-              item.updatedAt || Date.now(),
-            ).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            });
+      setLoadError("");
+      setChats((prevChats) => {
+        const conversations = new Map();
 
-            const existingChat = prevChats.find((c) => c.phone === item.phone);
-            const initialMessages = existingChat
-              ? existingChat.messages
-              : [
-                  {
-                    sender: "user",
-                    text: replyText,
-                    time: formattedTime,
-                  },
-                ];
+        data.forEach((item, idx) => {
+          const phone = String(item.phone || "");
+          const id =
+            phone || item._id || item.messageId || `reply-${idx}`;
+          const date = getMessageDate(item);
+          const conversation = conversations.get(id) || {
+            id,
+            name: String(
+              item.name ||
+                (phone ? `Lead (${phone.slice(-4)})` : "Unknown contact"),
+            ),
+            phone,
+            messages: [],
+          };
+
+          conversation.messages.push({
+            id: item._id || item.messageId || `${id}-${date.getTime()}`,
+            sender:
+              item.direction?.toLowerCase() === "outbound"
+                ? "operator"
+                : "user",
+            text: getReplyText(item),
+            time: formatTime(date),
+            timestamp: date.getTime(),
+          });
+          conversations.set(id, conversation);
+        });
+
+        return [...conversations.values()]
+          .map((conversation) => {
+            const previousChat = prevChats.find(
+              (chat) =>
+                conversation.phone
+                  ? chat.phone === conversation.phone
+                  : chat.id === conversation.id,
+            );
+            const localMessages =
+              previousChat?.messages.filter(
+                (message) => message.sender === "operator",
+              ) || [];
+            const messages = [...conversation.messages, ...localMessages].sort(
+              (a, b) => a.timestamp - b.timestamp,
+            );
 
             return {
-              id: item._id || idx,
-              name: item.name || `Lead (${item.phone.slice(-4)})`,
-              phone: item.phone,
-              time: formattedTime,
-              messages: initialMessages,
+              ...conversation,
+              messages,
+              time: messages[messages.length - 1]?.time || "",
             };
+          })
+          .sort((a, b) => {
+            const aLatest = a.messages[a.messages.length - 1]?.timestamp || 0;
+            const bLatest = b.messages[b.messages.length - 1]?.timestamp || 0;
+            return bLatest - aLatest;
           });
-        });
-      }
+      });
     } catch (err) {
       console.error(err);
+      setLoadError(err.message || "Unable to load WhatsApp replies");
     } finally {
       setLoading(false);
     }
@@ -69,31 +125,44 @@ export default function WhatsAppCallback() {
     return () => clearInterval(interval);
   }, []);
 
-  const handleSendMessage = (e) => {
-    e.preventDefault();
-    if (!messageInput.trim() || !chats[selectedChat]) return;
-
-    const updatedChats = [...chats];
-    updatedChats[selectedChat].messages.push({
-      sender: "operator",
-      text: messageInput,
-      time: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-    });
-
-    setChats(updatedChats);
-    setMessageInput("");
-  };
-
   const filteredChats = chats.filter(
     (chat) =>
       chat.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       chat.phone.includes(searchQuery),
   );
 
-  const activeChat = filteredChats[selectedChat] || filteredChats[0] || null;
+  const activeChat =
+    filteredChats.find((chat) => chat.id === selectedChat) ||
+    filteredChats[0] ||
+    null;
+
+  const handleSendMessage = (e) => {
+    e.preventDefault();
+    if (!messageInput.trim() || !activeChat) return;
+
+    const date = new Date();
+    setChats((previousChats) =>
+      previousChats.map((chat) =>
+        chat.id === activeChat.id
+          ? {
+              ...chat,
+              messages: [
+                ...chat.messages,
+                {
+                  id: `local-${date.getTime()}`,
+                  sender: "operator",
+                  text: messageInput.trim(),
+                  time: formatTime(date),
+                  timestamp: date.getTime(),
+                },
+              ],
+              time: formatTime(date),
+            }
+          : chat,
+      ),
+    );
+    setMessageInput("");
+  };
 
   return (
     <div className="flex h-dvh w-full bg-slate-50 overflow-hidden">
@@ -161,6 +230,12 @@ export default function WhatsAppCallback() {
               </div>
             </div>
 
+            {loadError && (
+              <div className="px-3 py-2 text-xs text-red-700 bg-red-50 border-b border-red-100">
+                {loadError}
+              </div>
+            )}
+
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
               {loading ? (
                 <div className="p-4 text-center text-xs text-slate-400">
@@ -171,12 +246,12 @@ export default function WhatsAppCallback() {
                   No incoming replies found
                 </div>
               ) : (
-                filteredChats.map((chat, idx) => (
+                filteredChats.map((chat) => (
                   <div
                     key={chat.id}
-                    onClick={() => setSelectedChat(idx)}
+                    onClick={() => setSelectedChat(chat.id)}
                     className={`p-3.5 flex items-start gap-3 cursor-pointer transition ${
-                      selectedChat === idx
+                      activeChat?.id === chat.id
                         ? "bg-cyan-50/60 border-l-4 border-cyan-600"
                         : "hover:bg-slate-50"
                     }`}
@@ -230,7 +305,7 @@ export default function WhatsAppCallback() {
                 <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
                   {activeChat.messages.map((msg, i) => (
                     <div
-                      key={i}
+                      key={msg.id || i}
                       className={`flex flex-col ${msg.sender === "operator" ? "items-end" : "items-start"}`}
                     >
                       <div
