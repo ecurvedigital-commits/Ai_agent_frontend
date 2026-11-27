@@ -98,6 +98,13 @@ export const fetchOutreachHistory = async () => {
   }
 };
 
+export const fetchOutreachStats = async ({ from, to, timezone }) => {
+  const response = await api.get("/leads/outreach/stats", {
+    params: { from, to, timezone },
+  });
+  return response?.data?.data ?? response?.data ?? response;
+};
+
 export const getWhatsAppSentHistory = async () => {
   try {
     const response = await api.get("/leads/outreach/whatsapp-history");

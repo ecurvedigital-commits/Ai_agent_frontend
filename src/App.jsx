@@ -5,6 +5,7 @@ import Dashboard from "./pages/Dashboard";
 import WhatsAppCallback from "./pages/WhatsAppCallback";
 import SentEmails from "./pages/SentEmails";
 import SentWhatsApp from "./pages/SentWhatsApp";
+import OutreachStats from "./pages/OutreachStats";
 
 function App() {
   return (
@@ -16,6 +17,7 @@ function App() {
         <Route path="/whatsapp-callback" element={<WhatsAppCallback />} />
         <Route path="/sent-emails" element={<SentEmails />} />
         <Route path="/sent-whatsapp" element={<SentWhatsApp />} />
+        <Route path="/outreach-stats" element={<OutreachStats />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
