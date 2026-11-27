@@ -1,7 +1,7 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "https://ai-agent-backend-wq3l.onrender.com",
+  baseURL: "https://ai-agent-backend-wq3l.onrender.com/api",
   timeout: 300000,
   headers: {
     "Content-Type": "application/json",
