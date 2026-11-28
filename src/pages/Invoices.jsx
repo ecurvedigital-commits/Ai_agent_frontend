@@ -37,7 +37,23 @@ const getErrorMessage = (error, fallback) =>
   error?.message ||
   fallback;
 
-const getInvoiceId = (invoice) => invoice?._id || invoice?.id;
+const getInvoiceId = (invoice) => {
+  const id = invoice?._id || invoice?.id || invoice?.invoiceId;
+  if (id) return String(id);
+  const pdfPath = invoice?.pdfUrl?.match(
+    /\/api\/invoices\/([^/?]+)\/pdf(?:\?|$)/,
+  );
+  return pdfPath ? decodeURIComponent(pdfPath[1]) : "";
+};
+const getClientSelectionKey = (client, index) =>
+  String(
+    client?._id ||
+      client?.id ||
+      `${client?.name || "client"}-${client?.phone || index}`,
+  );
+const getInvoiceSelectionKey = (invoice) =>
+  getInvoiceId(invoice) ||
+  `${invoice?.clientName || ""}-${invoice?.phone || ""}-${getInvoiceNumber(invoice)}`;
 const getInvoiceNumber = (invoice) =>
   invoice?.invoiceNumber || invoice?.invoice_number || invoice?.number || "—";
 const getClientName = (invoice) =>
@@ -141,7 +157,8 @@ export default function Invoices() {
     address: "",
     taxId: "",
   });
-  const [whatsappInvoice, setWhatsappInvoice] = useState(null);
+  const [whatsappInvoices, setWhatsappInvoices] = useState([]);
+  const [selectedClientKeys, setSelectedClientKeys] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
   const [templateError, setTemplateError] = useState("");
@@ -244,13 +261,15 @@ export default function Invoices() {
       if (response?.success === false) {
         throw new Error(response.message || "The request was not successful.");
       }
-      setNotice({
-        type: "success",
-        text:
-          typeof successMessage === "function"
-            ? successMessage(response)
-            : successMessage,
-      });
+      const notification =
+        typeof successMessage === "function"
+          ? successMessage(response)
+          : successMessage;
+      setNotice(
+        typeof notification === "string"
+          ? { type: "success", text: notification }
+          : notification,
+      );
       return true;
     } catch (error) {
       setNotice({
@@ -277,40 +296,53 @@ export default function Invoices() {
       "import",
       async () => {
         const result = await importInvoices(file, setUploadProgress);
-        if (result?.success === false) {
-          throw new Error(result.message || "Invoice spreadsheet import failed.");
-        }
         setUploadProgress(100);
+        const responseData = result?.data ?? result;
         const importedInvoices = getInvoiceRows(result) || [];
+        const countValue =
+          responseData?.count ??
+          responseData?.invoiceCount ??
+          responseData?.importedCount;
+        const count =
+          countValue == null
+            ? importedInvoices.length
+            : Number(countValue) || 0;
+        const rawSkippedRows = responseData?.skippedRows ?? 0;
+        const skippedRowDetails = Array.isArray(responseData?.skippedRowDetails)
+          ? responseData.skippedRowDetails
+          : Array.isArray(rawSkippedRows)
+            ? rawSkippedRows
+            : Array.isArray(rawSkippedRows?.rows)
+              ? rawSkippedRows.rows
+              : [];
+        const skippedCount = Math.max(
+          typeof rawSkippedRows === "number"
+            ? rawSkippedRows
+            : Number(rawSkippedRows?.count) || 0,
+          skippedRowDetails.length,
+        );
+        const allRowsSkipped = count === 0 && skippedCount > 0;
+        if (
+          (result?.success === false || responseData?.success === false) &&
+          !allRowsSkipped
+        ) {
+          throw new Error(
+            result?.message ||
+              responseData?.message ||
+              "Invoice spreadsheet import failed.",
+          );
+        }
+
         const refreshedInvoices = await loadInvoices();
         await loadDashboard();
         if (refreshedInvoices.length === 0 && importedInvoices.length > 0) {
           setInvoices(importedInvoices);
         }
-        const responseData = result?.data ?? result;
-        const countValue =
-          responseData?.count ??
-          responseData?.invoiceCount ??
-          responseData?.importedCount;
-        const rawSkippedRows = responseData?.skippedRows ?? [];
-        const skippedRows = Array.isArray(rawSkippedRows)
-          ? rawSkippedRows
-          : Array.isArray(rawSkippedRows?.rows)
-            ? rawSkippedRows.rows
-            : [];
-        const count =
-          countValue == null
-            ? importedInvoices.length || refreshedInvoices.length
-            : Number(countValue) || 0;
-        const skippedCount =
-          typeof rawSkippedRows === "number"
-            ? rawSkippedRows
-            : Number(rawSkippedRows?.count) || skippedRows.length;
-        completedImport = { count, skippedCount, skippedRows };
+        completedImport = { count, skippedCount, skippedRowDetails };
         return completedImport;
       },
       ({ count, skippedCount }) =>
-        `Imported ${count} invoice${count === 1 ? "" : "s"}; ${skippedCount} row${skippedCount === 1 ? "" : "s"} skipped.`,
+        `${count} invoice${count === 1 ? "" : "s"} imported; ${skippedCount} row${skippedCount === 1 ? "" : "s"} skipped.`,
     );
     if (succeeded) setImportSummary(completedImport);
     setImportFile(null);
@@ -426,8 +458,74 @@ export default function Invoices() {
     if (sent) await Promise.all([loadInvoices(), loadDashboard()]);
   };
 
-  const openWhatsappDialog = async (invoice) => {
-    setWhatsappInvoice(invoice);
+  const sendInvoiceBatch = async (actionId, targets, sendRequest) => {
+    if (targets.length === 0) {
+      setNotice({
+        type: "error",
+        text: "Select at least one client with invoices first.",
+      });
+      return false;
+    }
+
+    return runAction(
+      actionId,
+      async () => {
+        const result = { sent: 0, failures: [] };
+        for (const invoice of targets) {
+          const invoiceNumber = getInvoiceNumber(invoice);
+          const id = getInvoiceId(invoice);
+          if (!id) {
+            result.failures.push(`${invoiceNumber}: missing invoice ID`);
+            continue;
+          }
+          try {
+            const response = await sendRequest(id, invoice);
+            if (response?.success === false) {
+              throw new Error(response.message || "Send request failed.");
+            }
+            result.sent += 1;
+          } catch (error) {
+            result.failures.push(
+              `${invoiceNumber}: ${getErrorMessage(error, "Send failed")}`,
+            );
+          }
+        }
+        await Promise.all([loadInvoices(), loadDashboard()]);
+        return result;
+      },
+      ({ sent, failures }) => ({
+        type: failures.length > 0 ? "error" : "success",
+        text: [
+          `${sent} invoice${sent === 1 ? "" : "s"} sent`,
+          `${failures.length} failed`,
+          ...failures.slice(0, 3),
+          ...(failures.length > 3
+            ? [`and ${failures.length - 3} more failures`]
+            : []),
+        ].join(". "),
+      }),
+    );
+  };
+
+  const handleBulkEmail = () =>
+    sendInvoiceBatch(
+      "bulk-email",
+      selectedClientInvoices,
+      (invoiceId) => emailInvoicePdf(invoiceId),
+    );
+
+  const openWhatsappDialog = async (targets) => {
+    const targetInvoices = (Array.isArray(targets) ? targets : [targets]).filter(
+      Boolean,
+    );
+    if (targetInvoices.length === 0) {
+      setNotice({
+        type: "error",
+        text: "Select at least one client with invoices first.",
+      });
+      return;
+    }
+    setWhatsappInvoices(targetInvoices);
     setSelectedTemplate("");
     setTemplateError("");
     setTemplates([]);
@@ -453,17 +551,13 @@ export default function Invoices() {
 
   const handleWhatsappSend = async (event) => {
     event.preventDefault();
-    const id = getInvoiceId(whatsappInvoice);
-    if (!id || !selectedTemplate) return;
-    const succeeded = await runAction(
-      `whatsapp-${id}`,
-      () => sendInvoiceWhatsapp(id, selectedTemplate),
-      "Invoice sent on WhatsApp.",
+    if (whatsappInvoices.length === 0 || !selectedTemplate) return;
+    await sendInvoiceBatch(
+      "bulk-whatsapp",
+      whatsappInvoices,
+      (invoiceId) => sendInvoiceWhatsapp(invoiceId, selectedTemplate),
     );
-    if (succeeded) {
-      setWhatsappInvoice(null);
-      await Promise.all([loadInvoices(), loadDashboard()]);
-    }
+    setWhatsappInvoices([]);
   };
 
   const documentTemplates = templates.filter((template) =>
@@ -496,6 +590,30 @@ export default function Invoices() {
     "November",
     "December",
   ];
+  const dashboardClients = dashboard?.clients || [];
+  const dashboardClientKeys = dashboardClients.map(getClientSelectionKey);
+  const allClientsSelected =
+    dashboardClientKeys.length > 0 &&
+    dashboardClientKeys.every((key) => selectedClientKeys.includes(key));
+  const selectedClientInvoices = dashboardClients
+    .filter((client, index) =>
+      selectedClientKeys.includes(getClientSelectionKey(client, index)),
+    )
+    .flatMap((client) =>
+      (client.months || []).flatMap((month) =>
+        (month.invoices || []).map((invoice) => ({
+          ...invoice,
+          clientName: invoice.clientName || client.name,
+          phone: invoice.phone || client.phone,
+        })),
+      ),
+    )
+    .filter(
+      (invoice, index, invoicesForSelection) =>
+        invoicesForSelection.findIndex(
+        (item) => getInvoiceSelectionKey(item) === getInvoiceSelectionKey(invoice),
+        ) === index,
+    );
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-slate-50 font-sans">
@@ -604,6 +722,7 @@ export default function Invoices() {
                   value={dashboardMonth}
                   onChange={(event) => {
                     setDashboardLoading(true);
+                    setSelectedClientKeys([]);
                     setDashboardMonth(Number(event.target.value));
                   }}
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-cyan-500"
@@ -618,6 +737,7 @@ export default function Invoices() {
                   value={dashboardYear}
                   onChange={(event) => {
                     setDashboardLoading(true);
+                    setSelectedClientKeys([]);
                     setDashboardYear(Number(event.target.value));
                   }}
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-cyan-500"
@@ -679,15 +799,62 @@ export default function Invoices() {
             </div>
 
             <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
-              <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
-                <h3 className="text-xs font-bold text-slate-800">
-                  Client breakdown
-                  {dashboard?.period && (
-                    <span className="ml-2 font-normal text-slate-500">
-                      {monthOptions[(dashboard.period.month || dashboardMonth) - 1]} {dashboard.period.year}
+              <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <h3 className="text-xs font-bold text-slate-800">
+                    Client breakdown
+                    {dashboard?.period && (
+                      <span className="ml-2 font-normal text-slate-500">
+                        {monthOptions[(dashboard.period.month || dashboardMonth) - 1]} {dashboard.period.year}
+                      </span>
+                    )}
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="mr-1 inline-flex items-center gap-1.5 text-[10px] font-medium text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={allClientsSelected}
+                        disabled={dashboardLoading || dashboardClientKeys.length === 0}
+                        onChange={(event) =>
+                          setSelectedClientKeys(
+                            event.target.checked ? dashboardClientKeys : [],
+                          )
+                        }
+                        className="rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                      />
+                      Select all
+                    </label>
+                    <span className="text-[10px] text-slate-500">
+                      {selectedClientKeys.length} clients · {selectedClientInvoices.length} invoices
                     </span>
-                  )}
-                </h3>
+                    <button
+                      type="button"
+                      onClick={handleBulkEmail}
+                      disabled={selectedClientInvoices.length === 0 || busyAction === "bulk-email" || dashboardLoading}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                    >
+                      {busyAction === "bulk-email" ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Mail className="h-3 w-3" />
+                      )}
+                      Email selected
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openWhatsappDialog(selectedClientInvoices)}
+                      disabled={selectedClientInvoices.length === 0 || busyAction === "bulk-whatsapp" || dashboardLoading}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      {busyAction === "bulk-whatsapp" ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <MessageCircle className="h-3 w-3" />
+                      )}
+                      WhatsApp selected
+                    </button>
+                  </div>
+                </div>
               </div>
               {dashboardLoading ? (
                 <div className="flex items-center justify-center gap-2 p-8 text-xs text-slate-500">
@@ -700,12 +867,30 @@ export default function Invoices() {
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {(dashboard?.clients || []).map((client, clientIndex) => (
-                    <article key={`${client.name || "client"}-${client.phone || clientIndex}`} className="p-4 sm:px-5">
+                  {dashboardClients.map((client, clientIndex) => {
+                    const clientKey = getClientSelectionKey(client, clientIndex);
+                    return (
+                    <article key={clientKey} className="p-4 sm:px-5">
                       <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                          <h4 className="text-xs font-bold text-slate-900">{client.name || "Unknown client"}</h4>
-                          {client.phone && <p className="mt-0.5 text-[10px] text-slate-500">{client.phone}</p>}
+                        <div className="flex items-start gap-2">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select invoices for ${client.name || "client"}`}
+                            checked={selectedClientKeys.includes(clientKey)}
+                            disabled={dashboardLoading}
+                            onChange={(event) =>
+                              setSelectedClientKeys((current) =>
+                                event.target.checked
+                                  ? [...new Set([...current, clientKey])]
+                                  : current.filter((key) => key !== clientKey),
+                              )
+                            }
+                            className="mt-0.5 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                          />
+                          <div>
+                            <h4 className="text-xs font-bold text-slate-900">{client.name || "Unknown client"}</h4>
+                            {client.phone && <p className="mt-0.5 text-[10px] text-slate-500">{client.phone}</p>}
+                          </div>
                         </div>
                         <span className="text-xs font-bold text-slate-800">
                           {formatCurrency((client.months || []).reduce(
@@ -793,7 +978,8 @@ export default function Invoices() {
                         ))}
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -867,18 +1053,24 @@ export default function Invoices() {
                     <p className="font-semibold">
                       Imported: {importSummary.count} · Skipped: {importSummary.skippedCount}
                     </p>
-                    {importSummary.skippedRows.length > 0 && (
+                    {importSummary.skippedRowDetails.length > 0 && (
                       <ul className="mt-1 list-inside list-disc space-y-0.5">
-                        {importSummary.skippedRows.slice(0, 5).map((row, index) => (
+                        {importSummary.skippedRowDetails.slice(0, 5).map((row, index) => (
                           <li key={`${getSkippedRowLabel(row, index)}-${index}`}>
                             {getSkippedRowLabel(row, index)}
                           </li>
                         ))}
-                        {importSummary.skippedRows.length > 5 && (
-                          <li>And {importSummary.skippedRows.length - 5} more skipped rows</li>
+                        {importSummary.skippedRowDetails.length > 5 && (
+                          <li>And {importSummary.skippedRowDetails.length - 5} more skipped rows</li>
                         )}
                       </ul>
                     )}
+                    {importSummary.skippedCount > 0 &&
+                      importSummary.skippedRowDetails.length === 0 && (
+                        <p className="mt-1">
+                          Skipped row details were not returned by the API.
+                        </p>
+                      )}
                   </div>
                 )}
               </div>
@@ -1129,17 +1321,19 @@ export default function Invoices() {
         </div>
       )}
 
-      {whatsappInvoice && (
+      {whatsappInvoices.length > 0 && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4">
           <form onSubmit={handleWhatsappSend} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
             <div className="mb-4 flex items-start justify-between">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">Send invoice on WhatsApp</h2>
+                <h2 className="text-sm font-bold text-slate-900">Send invoice{whatsappInvoices.length === 1 ? "" : "s"} on WhatsApp</h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Invoice {getInvoiceNumber(whatsappInvoice)} will be sent as a PDF document.
+                  {whatsappInvoices.length === 1
+                    ? `Invoice ${getInvoiceNumber(whatsappInvoices[0])} will be sent as a PDF document.`
+                    : `${whatsappInvoices.length} selected invoices will be sent as PDF documents.`}
                 </p>
               </div>
-              <button type="button" onClick={() => setWhatsappInvoice(null)} aria-label="Close WhatsApp dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+              <button type="button" onClick={() => setWhatsappInvoices([])} aria-label="Close WhatsApp dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -1164,16 +1358,16 @@ export default function Invoices() {
               </label>
             )}
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setWhatsappInvoice(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+              <button type="button" onClick={() => setWhatsappInvoices([])} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={!selectedTemplate || Boolean(templateError) || busyAction === `whatsapp-${getInvoiceId(whatsappInvoice)}`}
+                disabled={!selectedTemplate || Boolean(templateError) || busyAction === "bulk-whatsapp"}
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                {busyAction === `whatsapp-${getInvoiceId(whatsappInvoice)}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
-                Send invoice
+                {busyAction === "bulk-whatsapp" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
+                {busyAction === "bulk-whatsapp" ? "Sending invoices…" : `Send ${whatsappInvoices.length} invoice${whatsappInvoices.length === 1 ? "" : "s"}`}
               </button>
             </div>
           </form>
