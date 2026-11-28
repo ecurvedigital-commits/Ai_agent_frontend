@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  AlertCircle,
   MapPin,
   Layers,
   Search,
@@ -72,6 +73,27 @@ const DEFAULT_CATEGORIES = [
   "Law Firms & Advocates",
   "Hotels & Resorts",
 ];
+
+const getEmailAcceptedCount = (response, fallbackCount) => {
+  const payload = response?.data?.data ?? response?.data ?? response;
+  const reportedCount = [
+    payload?.emailSentRecipientCount,
+    payload?.sentRecipientCount,
+    payload?.acceptedCount,
+    payload?.sentCount,
+    payload?.successCount,
+  ].find(
+    (count) =>
+      count !== null &&
+      count !== undefined &&
+      count !== "" &&
+      Number.isInteger(Number(count)),
+  );
+  if (payload?.success === false) return 0;
+  return reportedCount === undefined
+    ? fallbackCount
+    : Math.min(fallbackCount, Math.max(0, Number(reportedCount)));
+};
 
 const TEMPLATES = {
   "Real Estate & Builders": [
@@ -316,6 +338,7 @@ export default function Dashboard() {
   const [calendarLink, setCalendarLink] = useState("");
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [isSendingOutreach, setIsSendingOutreach] = useState(false);
+  const [blastResult, setBlastResult] = useState(null);
 
   const [bannerFile, setBannerFile] = useState(null);
   const [bannerPreview, setBannerPreview] = useState(null);
@@ -1076,7 +1099,11 @@ export default function Dashboard() {
     if (recipients.length === 0) {
       setWhatsappSendResults(results);
       setWhatsappHistoryError("");
-      return { success: false };
+      return {
+        success: false,
+        acceptedCount: 0,
+        totalCount: targets.length,
+      };
     }
 
     const sendOutcomes = await Promise.all(
@@ -1201,11 +1228,23 @@ export default function Dashboard() {
     setIsSendingOutreach(true);
     try {
       if (outreachChannel === "whatsapp") {
-        await sendWhatsAppOutreach(targets);
+        const result = await sendWhatsAppOutreach(targets);
+        if (typeof result.totalCount === "number") {
+          setBlastResult({
+            channel: "whatsapp",
+            totalCount: result.totalCount,
+            successCount: result.acceptedCount,
+            failedCount: result.totalCount - result.acceptedCount,
+          });
+          setActiveModalLead(null);
+          setShowBulkModal(false);
+          setIsManualMode(false);
+          handleRemovePhoto();
+        }
         return;
       }
 
-      await sendBulkOutreach(
+      const response = await sendBulkOutreach(
         targets,
         outreachChannel,
         pitchText,
@@ -1215,8 +1254,15 @@ export default function Dashboard() {
         calendarLink,
       );
 
-      alert(`Campaign dispatched to ${targets.length} recipients!`);
+      const acceptedCount = getEmailAcceptedCount(response, targets.length);
+      setBlastResult({
+        channel: "email",
+        totalCount: targets.length,
+        successCount: acceptedCount,
+        failedCount: targets.length - acceptedCount,
+      });
       setShowBulkModal(false);
+      setIsManualMode(false);
       handleRemovePhoto();
     } catch (error) {
       console.error("Unable to send outreach campaign:", error);
@@ -2613,6 +2659,73 @@ export default function Dashboard() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {blastResult && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          role="presentation"
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="blast-result-title"
+            className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-2xl"
+          >
+            <div
+              className={`mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full ${
+                blastResult.failedCount === 0
+                  ? "bg-emerald-100 text-emerald-600"
+                  : "bg-amber-100 text-amber-600"
+              }`}
+            >
+              {blastResult.failedCount === 0 ? (
+                <CheckCircle2 className="h-7 w-7" />
+              ) : (
+                <AlertCircle className="h-7 w-7" />
+              )}
+            </div>
+            <h2
+              id="blast-result-title"
+              className="text-lg font-extrabold text-slate-900"
+            >
+              {blastResult.successCount === 0
+                ? "Blast failed"
+                : blastResult.failedCount === 0
+                  ? "Blast successful"
+                  : "Blast partially successful"}
+            </h2>
+            <p className="mt-2 text-sm font-semibold text-slate-700">
+              {blastResult.channel === "email"
+                ? "Emails accepted by SMTP"
+                : "WhatsApp messages accepted by Meta"}
+            </p>
+            <p className="mt-1 text-3xl font-extrabold text-slate-900">
+              {blastResult.successCount}
+              <span className="text-base font-semibold text-slate-400">
+                {" "}
+                / {blastResult.totalCount}
+              </span>
+            </p>
+            {blastResult.failedCount > 0 && (
+              <p className="mt-1 text-xs text-rose-600">
+                {blastResult.failedCount} not accepted
+              </p>
+            )}
+            <p className="mt-3 text-xs leading-relaxed text-slate-500">
+              {blastResult.channel === "email"
+                ? "SMTP acceptance does not confirm delivery to the recipient's inbox."
+                : "Meta acceptance confirms the request, but delivery confirmation may follow."}
+            </p>
+            <button
+              type="button"
+              onClick={() => setBlastResult(null)}
+              className="mt-5 w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-slate-700"
+            >
+              Done
+            </button>
+          </section>
         </div>
       )}
     </div>

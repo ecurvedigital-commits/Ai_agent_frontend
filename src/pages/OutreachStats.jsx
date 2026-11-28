@@ -3,7 +3,6 @@ import {
   AlertCircle,
   BarChart3,
   CalendarDays,
-  Clock3,
   Mail,
   Menu,
   MessageCircle,
@@ -45,11 +44,6 @@ const readCount = (value) => {
   return 0;
 };
 
-const getChannelCounts = (item = {}) => ({
-  email: readCount(item.email),
-  whatsapp: readCount(item.whatsapp),
-});
-
 const formatDate = (date) => {
   if (!date) return "—";
   const parsed = new Date(`${date}T12:00:00`);
@@ -58,20 +52,10 @@ const formatDate = (date) => {
     : parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 };
 
-const normalizeBreakdown = (value, labelKeys) => {
-  if (Array.isArray(value)) {
-    return value.map((item, index) => ({
-      label:
-        labelKeys.map((key) => item?.[key]).find(Boolean) ||
-        `Item ${index + 1}`,
-      ...getChannelCounts(item),
-    }));
-  }
-  if (!value || typeof value !== "object") return [];
-  return Object.entries(value).map(([label, counts]) => ({
-    label,
-    ...getChannelCounts(counts),
-  }));
+const formatTimestamp = (value) => {
+  if (!value) return "";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString();
 };
 
 const getDateDifference = (from, to) => {
@@ -82,7 +66,7 @@ const getDateDifference = (from, to) => {
     : NaN;
 };
 
-function SummaryCard({ title, stats, icon: Icon, accent }) {
+function SummaryCard({ title, value, description, icon: Icon, accent }) {
   return (
     <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
       <div className="mb-3 flex items-center justify-between">
@@ -94,72 +78,44 @@ function SummaryCard({ title, stats, icon: Icon, accent }) {
         </span>
       </div>
       <p className="text-2xl font-extrabold tracking-tight text-slate-900">
-        {stats.email + stats.whatsapp}
+        {value}
       </p>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-        <span className="inline-flex items-center gap-1.5">
-          <Mail className="h-3.5 w-3.5 text-indigo-500" />
-          Email: <strong className="text-slate-700">{stats.email}</strong>
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <MessageCircle className="h-3.5 w-3.5 text-emerald-500" />
-          WhatsApp: <strong className="text-slate-700">{stats.whatsapp}</strong>
-        </span>
-      </div>
+      <p className="mt-2 text-xs text-slate-500">{description}</p>
     </section>
   );
 }
 
-function BreakdownTable({ title, icon: Icon, rows, emptyMessage }) {
-  const maxCount = Math.max(
-    1,
-    ...rows.map((row) => row.email + row.whatsapp),
-  );
-
+function RecipientList({ recipients, channel }) {
+  if (recipients.length === 0) {
+    return <span className="text-xs text-slate-400">None</span>;
+  }
   return (
-    <section className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-      <h2 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900">
-        <Icon className="h-4 w-4 text-cyan-600" />
-        {title}
-      </h2>
-      {rows.length === 0 ? (
-        <p className="py-6 text-center text-xs text-slate-400">{emptyMessage}</p>
-      ) : (
-        <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
-          {rows.map((row) => {
-            const total = row.email + row.whatsapp;
-            return (
-              <div key={row.label} className="space-y-1.5">
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="min-w-0 truncate font-medium text-slate-700">
-                    {row.label}
-                  </span>
-                  <span className="shrink-0 font-mono text-slate-500">
-                    {total}
-                  </span>
-                </div>
-                <div className="flex h-2 overflow-hidden rounded-full bg-slate-100">
-                  <span
-                    className="bg-indigo-500"
-                    style={{ width: `${(row.email / maxCount) * 100}%` }}
-                    title={`Email: ${row.email}`}
-                  />
-                  <span
-                    className="bg-emerald-500"
-                    style={{ width: `${(row.whatsapp / maxCount) * 100}%` }}
-                    title={`WhatsApp: ${row.whatsapp}`}
-                  />
-                </div>
-                <div className="flex gap-3 text-[10px] text-slate-400">
-                  <span>Email {row.email}</span>
-                  <span>WhatsApp {row.whatsapp}</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </section>
+    <ul className="space-y-2">
+      {recipients.map((recipient, index) => {
+        const timestamp =
+          channel === "whatsapp" ? recipient.deliveredAt : recipient.sentAt;
+        const details =
+          channel === "whatsapp"
+            ? [recipient.templateName, recipient.deliveryStatus]
+                .filter(Boolean)
+                .join(" · ")
+            : recipient.subject || "Accepted by SMTP";
+        return (
+          <li
+            key={`${recipient.recipient}-${timestamp || index}`}
+            className="text-xs"
+          >
+            <p className="break-all font-medium text-slate-700">
+              {recipient.name || "Contact"} · {recipient.recipient || "—"}
+            </p>
+            <p className="mt-0.5 text-slate-500">
+              {details}
+              {formatTimestamp(timestamp) && ` · ${formatTimestamp(timestamp)}`}
+            </p>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -203,66 +159,19 @@ export default function OutreachStats() {
   );
   const daily = dailyRows.map((item, index) => ({
     label: item.date || item.day || item._id || `Day ${index + 1}`,
-    email: readCount(item.email),
-    whatsapp: readCount(item.whatsapp),
+    email: readCount(item.email?.count),
+    whatsapp: readCount(item.whatsapp?.count),
+    delivered: Array.isArray(item.whatsapp?.delivered)
+      ? item.whatsapp.delivered
+      : [],
+    sentRecipients: Array.isArray(item.email?.sentRecipients)
+      ? item.email.sentRecipients
+      : [],
   }));
   const maxDaily = Math.max(
     1,
     ...daily.map((item) => item.email + item.whatsapp),
   );
-  const rangeTotals = daily.reduce(
-    (totals, item) => ({
-      email: totals.email + item.email,
-      whatsapp: totals.whatsapp + item.whatsapp,
-    }),
-    { email: 0, whatsapp: 0 },
-  );
-
-  const categoryRows = useMemo(() => {
-    if (range.byCategory) {
-      return normalizeBreakdown(range.byCategory, ["category", "name", "label"])
-        .sort((a, b) => b.email + b.whatsapp - a.email - a.whatsapp);
-    }
-
-    const totals = new Map();
-    dailyRows.forEach((day) => {
-      normalizeBreakdown(day.byCategory, ["category", "name", "label"]).forEach(
-        (row) => {
-          const current = totals.get(row.label) || {
-            label: row.label,
-            email: 0,
-            whatsapp: 0,
-          };
-          current.email += row.email;
-          current.whatsapp += row.whatsapp;
-          totals.set(row.label, current);
-        },
-      );
-    });
-    return [...totals.values()].sort(
-      (a, b) => b.email + b.whatsapp - a.email - a.whatsapp,
-    );
-  }, [range.byCategory, dailyRows]);
-
-  const hourlyRows = useMemo(() => {
-    const totals = new Map();
-    dailyRows.forEach((day) => {
-      const entries = normalizeBreakdown(day.hours, ["hour", "time", "label"]);
-      entries.forEach((row) => {
-        const current = totals.get(row.label) || {
-          label: row.label,
-          email: 0,
-          whatsapp: 0,
-        };
-        current.email += row.email;
-        current.whatsapp += row.whatsapp;
-        totals.set(row.label, current);
-      });
-    });
-    return [...totals.values()].sort((a, b) =>
-      a.label.localeCompare(b.label, undefined, { numeric: true }),
-    );
-  }, [dailyRows]);
 
   const applyFilters = (event) => {
     event.preventDefault();
@@ -413,26 +322,30 @@ export default function OutreachStats() {
             <>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <SummaryCard
-                  title="Today"
-                  stats={getChannelCounts(stats?.today)}
+                  title="Total outreach"
+                  value={readCount(range.totalCount)}
+                  description={`Email ${readCount(range.emailCount)} · WhatsApp ${readCount(range.whatsappCount)}`}
                   icon={CalendarDays}
                   accent="bg-cyan-50 text-cyan-600"
                 />
                 <SummaryCard
-                  title="This week"
-                  stats={getChannelCounts(stats?.weekly)}
+                  title="WhatsApp sent"
+                  value={readCount(range.whatsappCount)}
+                  description="Outreach messages in the selected range"
                   icon={BarChart3}
                   accent="bg-indigo-50 text-indigo-600"
                 />
                 <SummaryCard
-                  title="This month"
-                  stats={getChannelCounts(stats?.monthly)}
+                  title="WhatsApp delivered"
+                  value={readCount(range.whatsappDeliveredCount)}
+                  description="Confirmed delivery count"
                   icon={Mail}
                   accent="bg-emerald-50 text-emerald-600"
                 />
                 <SummaryCard
-                  title="Selected range"
-                  stats={rangeTotals}
+                  title="Email accepted by SMTP"
+                  value={readCount(range.emailSentRecipientCount)}
+                  description="Acceptance does not confirm inbox delivery"
                   icon={MessageCircle}
                   accent="bg-violet-50 text-violet-600"
                 />
@@ -445,8 +358,9 @@ export default function OutreachStats() {
                       Daily outreach
                     </h2>
                     <p className="mt-1 text-xs text-slate-500">
-                      {appliedFilters.from} – {appliedFilters.to} ·{" "}
-                      {appliedFilters.timezone}
+                      {range.from || appliedFilters.from} –{" "}
+                      {range.to || appliedFilters.to} ·{" "}
+                      {stats?.timezone || appliedFilters.timezone}
                     </p>
                   </div>
                   <div className="flex gap-3 text-[11px] font-medium text-slate-500">
@@ -509,20 +423,60 @@ export default function OutreachStats() {
                 )}
               </section>
 
-              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                <BreakdownTable
-                  title="Category breakdown"
-                  icon={BarChart3}
-                  rows={categoryRows}
-                  emptyMessage="No category breakdown available for this range."
-                />
-                <BreakdownTable
-                  title="Hourly breakdown"
-                  icon={Clock3}
-                  rows={hourlyRows}
-                  emptyMessage="No hourly breakdown available for this range."
-                />
-              </div>
+              <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                <div className="border-b border-slate-100 p-4 sm:p-5">
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Daily recipients
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    WhatsApp contacts are confirmed delivered; email contacts
+                    were accepted by SMTP, not confirmed in their inbox.
+                  </p>
+                </div>
+                {daily.length === 0 ? (
+                  <p className="py-10 text-center text-xs text-slate-400">
+                    No daily statistics available for this range.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {daily.map((day) => (
+                      <article
+                        key={day.label}
+                        className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[120px_1fr_1fr]"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold text-slate-800">
+                            {formatDate(day.label)}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {day.whatsapp} WhatsApp · {day.email} email
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            Delivered WhatsApp ({day.delivered.length})
+                          </h3>
+                          <RecipientList
+                            recipients={day.delivered}
+                            channel="whatsapp"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-indigo-700">
+                            <Mail className="h-3.5 w-3.5" />
+                            Email accepted by SMTP ({day.sentRecipients.length})
+                          </h3>
+                          <RecipientList
+                            recipients={day.sentRecipients}
+                            channel="email"
+                          />
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
             </>
           )}
         </div>
