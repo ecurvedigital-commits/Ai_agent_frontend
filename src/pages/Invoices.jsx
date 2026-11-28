@@ -60,9 +60,9 @@ const formatDate = (date) => {
 const getTemplateName = (template) =>
   template?.name || template?.templateName || template?.id || "";
 const getDeliveryCounts = (counts = {}) => ({
-  sentCount: Number(counts.sentCount) || 0,
-  failedCount: Number(counts.failedCount) || 0,
-  notSentCount: Number(counts.notSentCount) || 0,
+  sentCount: Number(counts?.sentCount) || 0,
+  failedCount: Number(counts?.failedCount) || 0,
+  notSentCount: Number(counts?.notSentCount) || 0,
 });
 const getStatusClass = (status) => {
   const normalized = String(status || "Not sent").toLowerCase();
@@ -961,6 +961,39 @@ export default function Invoices() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {previewPdf && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-3 sm:p-6">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Invoice PDF preview: ${previewPdf.label}`}
+            className="flex h-full max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <FileText className="h-4 w-4 shrink-0 text-cyan-600" />
+                <h2 className="truncate text-xs font-bold text-slate-900">
+                  Invoice preview · {previewPdf.label}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close PDF preview"
+                onClick={() => setPreviewPdf(null)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </header>
+            <iframe
+              title={`PDF preview for invoice ${previewPdf.label}`}
+              src={previewPdf.url}
+              className="min-h-0 flex-1 bg-slate-100"
+            />
+          </section>
         </div>
       )}
     </div>
