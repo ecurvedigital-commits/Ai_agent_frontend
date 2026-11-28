@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Send,
   Phone,
@@ -10,6 +10,22 @@ import {
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import { fetchWhatsappReplies } from "../../services/whatsapp.service";
+
+const READ_REPLIES_STORAGE_KEY = "whatsapp-replies-read-v1";
+
+const loadReadReplies = () => {
+  try {
+    const stored = localStorage.getItem(READ_REPLIES_STORAGE_KEY);
+    if (!stored) return {};
+    const parsed = JSON.parse(stored);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch (error) {
+    console.error("Unable to load WhatsApp read state:", error);
+    return {};
+  }
+};
 
 const getReplyText = (item) => {
   const candidates = [
@@ -39,19 +55,69 @@ const formatTime = (date) =>
     minute: "2-digit",
   });
 
+const getLatestIncomingMessage = (chat) =>
+  [...chat.messages].reverse().find((message) => message.sender === "user");
+
+const isChatUnread = (chat, readState) => {
+  const latestIncoming = getLatestIncomingMessage(chat);
+  if (!latestIncoming) return false;
+  const lastSeen = readState[chat.id];
+  if (!lastSeen) return true;
+  return (
+    latestIncoming.timestamp > lastSeen.timestamp ||
+    (latestIncoming.timestamp === lastSeen.timestamp &&
+      latestIncoming.id !== lastSeen.messageId)
+  );
+};
+
 export default function WhatsAppCallback() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedChat, setSelectedChat] = useState("");
   const [messageInput, setMessageInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [chats, setChats] = useState([]);
+  const [readReplies, setReadReplies] = useState(loadReadReplies);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const activeChatIdRef = useRef("");
 
   const loadReplies = async () => {
     try {
       const data = await fetchWhatsappReplies();
       setLoadError("");
+      const activeChatId = activeChatIdRef.current;
+      if (activeChatId) {
+        const latestActiveReply = data.reduce((latest, item) => {
+          if (
+            String(item.phone || "") !== activeChatId ||
+            item.direction?.toLowerCase() === "outbound"
+          ) {
+            return latest;
+          }
+          const date = getMessageDate(item);
+          return !latest || date.getTime() > latest.timestamp
+            ? {
+                messageId:
+                  item._id || item.messageId || `${activeChatId}-${date.getTime()}`,
+                timestamp: date.getTime(),
+              }
+            : latest;
+        }, null);
+
+        if (latestActiveReply) {
+          setReadReplies((previous) => {
+            const lastSeen = previous[activeChatId];
+            if (
+              lastSeen?.messageId === latestActiveReply.messageId &&
+              lastSeen?.timestamp === latestActiveReply.timestamp
+            ) {
+              return previous;
+            }
+            return { ...previous, [activeChatId]: latestActiveReply };
+          });
+        }
+      }
+
       setChats((prevChats) => {
         const conversations = new Map();
 
@@ -125,6 +191,17 @@ export default function WhatsAppCallback() {
     return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        READ_REPLIES_STORAGE_KEY,
+        JSON.stringify(readReplies),
+      );
+    } catch (error) {
+      console.error("Unable to save WhatsApp read state:", error);
+    }
+  }, [readReplies]);
+
   const filteredChats = chats.filter(
     (chat) =>
       chat.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -135,6 +212,31 @@ export default function WhatsAppCallback() {
     filteredChats.find((chat) => chat.id === selectedChat) ||
     filteredChats[0] ||
     null;
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChat?.id || "";
+  }, [activeChat?.id]);
+
+  const markChatAsRead = (chat) => {
+    const latestIncoming = getLatestIncomingMessage(chat);
+    if (!latestIncoming) return;
+    setReadReplies((previous) => {
+      const lastSeen = previous[chat.id];
+      if (
+        lastSeen?.messageId === latestIncoming.id &&
+        lastSeen?.timestamp === latestIncoming.timestamp
+      ) {
+        return previous;
+      }
+      return {
+        ...previous,
+        [chat.id]: {
+          messageId: latestIncoming.id,
+          timestamp: latestIncoming.timestamp,
+        },
+      };
+    });
+  };
 
   const handleSendMessage = (e) => {
     e.preventDefault();
@@ -246,35 +348,66 @@ export default function WhatsAppCallback() {
                   No incoming replies found
                 </div>
               ) : (
-                filteredChats.map((chat) => (
-                  <div
-                    key={chat.id}
-                    onClick={() => setSelectedChat(chat.id)}
-                    className={`p-3.5 flex items-start gap-3 cursor-pointer transition ${
-                      activeChat?.id === chat.id
-                        ? "bg-cyan-50/60 border-l-4 border-cyan-600"
-                        : "hover:bg-slate-50"
-                    }`}
-                  >
-                    <div className="w-9 h-9 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                      {chat.name.charAt(0)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-bold text-slate-900 truncate">
-                          {chat.name}
-                        </h4>
-                        <span className="text-[10px] text-slate-400 font-mono">
-                          {chat.time}
-                        </span>
+                filteredChats.map((chat) => {
+                  const unread = isChatUnread(chat, readReplies);
+                  return (
+                    <div
+                      key={chat.id}
+                      onClick={() => {
+                        setSelectedChat(chat.id);
+                        markChatAsRead(chat);
+                      }}
+                      className={`p-3.5 flex items-start gap-3 cursor-pointer transition ${
+                        activeChat?.id === chat.id
+                          ? "bg-cyan-50/60 border-l-4 border-cyan-600"
+                          : "hover:bg-slate-50"
+                      }`}
+                    >
+                      <div className="w-9 h-9 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                        {chat.name.charAt(0)}
                       </div>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">
-                        {chat.messages[chat.messages.length - 1]?.text ||
-                          "No message"}
-                      </p>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between">
+                          <h4
+                            className={`text-xs text-slate-900 truncate ${
+                              unread ? "font-extrabold" : "font-semibold"
+                            }`}
+                          >
+                            {chat.name}
+                          </h4>
+                          <span
+                            className={`text-[10px] font-mono ${
+                              unread
+                                ? "font-bold text-emerald-700"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {chat.time}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-2">
+                          <p
+                            className={`min-w-0 flex-1 truncate text-xs ${
+                              unread
+                                ? "font-bold text-slate-800"
+                                : "text-slate-500"
+                            }`}
+                          >
+                            {chat.messages[chat.messages.length - 1]?.text ||
+                              "No message"}
+                          </p>
+                          {unread && (
+                            <span
+                              aria-label="Unread reply"
+                              title="Unread reply"
+                              className="h-2 w-2 shrink-0 rounded-full bg-emerald-500"
+                            />
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
