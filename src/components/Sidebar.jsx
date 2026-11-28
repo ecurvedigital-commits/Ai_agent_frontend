@@ -1,4 +1,3 @@
-import React from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   Target,
@@ -10,6 +9,7 @@ import {
   Radio,
   LogOut,
   ChartNoAxesCombined,
+  FileText,
 } from "lucide-react";
 import logo from "../assets/logo.png";
 
@@ -232,6 +232,37 @@ export default function Sidebar({ onCloseMobile }) {
               }`}
             >
               SENT
+            </span>
+          </a>
+
+          <a
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              handleNavClick("/invoices");
+            }}
+            className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition cursor-pointer ${
+              isActive("/invoices")
+                ? "bg-slate-900 text-white shadow-xs font-semibold"
+                : "text-slate-600 hover:bg-slate-100/80 font-medium"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <FileText
+                className={`w-4 h-4 ${
+                  isActive("/invoices") ? "text-cyan-400" : "text-cyan-500"
+                }`}
+              />
+              <span>Invoices</span>
+            </div>
+            <span
+              className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold border ${
+                isActive("/invoices")
+                  ? "bg-cyan-500/20 text-cyan-300 border-transparent"
+                  : "bg-cyan-50 text-cyan-700 border-cyan-200"
+              }`}
+            >
+              BILLING
             </span>
           </a>
         </nav>
