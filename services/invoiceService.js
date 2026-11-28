@@ -3,14 +3,26 @@ import { backendBaseUrl } from "../api/axios";
 
 const getPayloadData = (response) => response?.data ?? response;
 
+export const getInvoiceRows = (payload) => {
+  if (Array.isArray(payload)) return payload;
+  const candidates = [
+    payload?.data,
+    payload?.invoices,
+    payload?.data?.invoices,
+    payload?.data?.data,
+    payload?.results,
+  ];
+  return candidates.find(Array.isArray) || null;
+};
+
 export const fetchInvoices = async () => {
   const response = await api.get("/invoices");
   const payload = getPayloadData(response);
   if (payload?.success === false) {
     throw new Error(payload.message || "Unable to load invoices");
   }
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.data)) return payload.data;
+  const invoices = getInvoiceRows(payload);
+  if (invoices) return invoices;
   throw new Error("Unexpected invoices response");
 };
 

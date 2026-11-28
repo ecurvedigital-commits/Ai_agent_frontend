@@ -24,6 +24,7 @@ import {
   fetchInvoicePdfPreview,
   fetchInvoiceWhatsappTemplates,
   fetchInvoices,
+  getInvoiceRows,
   importInvoices,
   sendInvoiceWhatsapp,
   updateInvoiceProfile,
@@ -107,9 +108,12 @@ export default function Invoices() {
     setLoading(true);
     setLoadError("");
     try {
-      setInvoices(await fetchInvoices());
+      const data = await fetchInvoices();
+      setInvoices(data);
+      return data;
     } catch (error) {
       setLoadError(getErrorMessage(error, "Unable to load invoices."));
+      return [];
     } finally {
       setLoading(false);
     }
@@ -189,7 +193,13 @@ export default function Invoices() {
       if (response?.success === false) {
         throw new Error(response.message || "The request was not successful.");
       }
-      setNotice({ type: "success", text: successMessage });
+      setNotice({
+        type: "success",
+        text:
+          typeof successMessage === "function"
+            ? successMessage(response)
+            : successMessage,
+      });
       return true;
     } catch (error) {
       setNotice({
@@ -202,22 +212,42 @@ export default function Invoices() {
     }
   };
 
-  const handleImport = async (event) => {
-    event.preventDefault();
-    if (!importFile) {
-      setNotice({ type: "error", text: "Choose an .xlsx file to import." });
+  const handleImport = async (file) => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".xlsx")) {
+      setNotice({ type: "error", text: "Choose a valid .xlsx workbook." });
       return;
     }
-    const succeeded = await runAction(
+    setImportFile(file);
+    await runAction(
       "import",
-      () => importInvoices(importFile),
-      "Invoice spreadsheet imported.",
+      async () => {
+        const result = await importInvoices(file);
+        if (result?.success === false) {
+          throw new Error(result.message || "Invoice spreadsheet import failed.");
+        }
+        const importedInvoices = getInvoiceRows(result) || [];
+        const refreshedInvoices = await loadInvoices();
+        await loadDashboard();
+        if (refreshedInvoices.length === 0 && importedInvoices.length > 0) {
+          setInvoices(importedInvoices);
+        }
+        const count =
+          Number(
+            result?.count ??
+              result?.invoiceCount ??
+              result?.importedCount ??
+              result?.data?.count,
+          ) || importedInvoices.length || refreshedInvoices.length;
+        return { count };
+      },
+      ({ count }) =>
+        count
+          ? `Imported ${count} invoice${count === 1 ? "" : "s"}.`
+          : "Spreadsheet imported. The invoice list has been refreshed.",
     );
-    if (succeeded) {
-      setImportFile(null);
-      if (importInputRef.current) importInputRef.current.value = "";
-      await loadInvoices();
-    }
+    setImportFile(null);
+    if (importInputRef.current) importInputRef.current.value = "";
   };
 
   const handleSaveProfile = async (event) => {
@@ -670,19 +700,24 @@ export default function Invoices() {
                   Import Excel invoices
                 </div>
                 <p className="text-[11px] leading-relaxed text-slate-500">
-                  Upload an .xlsx file. Rows with the same invoice number are grouped together.
+                  Choose an .xlsx workbook to import it immediately. Same invoice-number rows are grouped; set company details and logo for the generated PDF.
                 </p>
               </div>
-              <form onSubmit={handleImport} className="flex min-w-0 flex-col gap-2 sm:w-72">
+              <div className="flex min-w-0 flex-col gap-2 sm:w-72">
                 <input
                   ref={importInputRef}
                   type="file"
                   accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                  onChange={(event) => setImportFile(event.target.files?.[0] || null)}
-                  className="block w-full text-[11px] text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-2 file:text-[11px] file:font-semibold file:text-slate-700"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    handleImport(file);
+                  }}
+                  className="hidden"
                 />
                 <button
-                  type="submit"
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
                   disabled={busyAction === "import"}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
                 >
@@ -691,9 +726,14 @@ export default function Invoices() {
                   ) : (
                     <Upload className="h-4 w-4" />
                   )}
-                  Import invoices
+                  {busyAction === "import" ? "Importing invoices…" : "Choose Excel to import"}
                 </button>
-              </form>
+                {importFile && (
+                  <p className="truncate text-[10px] text-slate-500" title={importFile.name}>
+                    Selected: {importFile.name}
+                  </p>
+                )}
+              </div>
             </div>
 
             <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
@@ -741,7 +781,7 @@ export default function Invoices() {
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Invoices</h2>
                 <p className="mt-0.5 text-[11px] text-slate-500">
-                  Download PDF or send it to the client by email or WhatsApp.
+                  PDF invoice server par banti hai. Download icon se PDF lein; email icon se client ke email par bhejein; WhatsApp icon se approved document template chunein aur client ke phone par bhejein. SMTP/Meta settings configured honi chahiye.
                 </p>
               </div>
               <span className="text-[11px] font-medium text-slate-500">
