@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  Eye,
   Download,
   FileSpreadsheet,
   FileText,
@@ -19,6 +20,8 @@ import Sidebar from "../components/Sidebar";
 import {
   downloadInvoicePdf,
   emailInvoicePdf,
+  fetchInvoiceDashboard,
+  fetchInvoicePdfPreview,
   fetchInvoiceWhatsappTemplates,
   fetchInvoices,
   importInvoices,
@@ -56,6 +59,19 @@ const formatDate = (date) => {
 };
 const getTemplateName = (template) =>
   template?.name || template?.templateName || template?.id || "";
+const getDeliveryCounts = (counts = {}) => ({
+  sentCount: Number(counts.sentCount) || 0,
+  failedCount: Number(counts.failedCount) || 0,
+  notSentCount: Number(counts.notSentCount) || 0,
+});
+const getStatusClass = (status) => {
+  const normalized = String(status || "Not sent").toLowerCase();
+  if (normalized === "sent" || normalized === "delivered") {
+    return "bg-emerald-50 text-emerald-700";
+  }
+  if (normalized === "failed") return "bg-rose-50 text-rose-700";
+  return "bg-slate-100 text-slate-600";
+};
 
 export default function Invoices() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -77,6 +93,13 @@ export default function Invoices() {
   const [templates, setTemplates] = useState([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
   const [templateError, setTemplateError] = useState("");
+  const initialDate = new Date();
+  const [dashboardYear, setDashboardYear] = useState(initialDate.getFullYear());
+  const [dashboardMonth, setDashboardMonth] = useState(initialDate.getMonth() + 1);
+  const [dashboard, setDashboard] = useState(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState("");
+  const [previewPdf, setPreviewPdf] = useState(null);
   const importInputRef = useRef(null);
   const logoInputRef = useRef(null);
 
@@ -111,6 +134,52 @@ export default function Invoices() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchInvoiceDashboard(dashboardYear, dashboardMonth)
+      .then((data) => {
+        if (active) {
+          setDashboard(data);
+          setDashboardError("");
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setDashboardError(
+            getErrorMessage(error, "Unable to load invoice dashboard."),
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setDashboardLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dashboardYear, dashboardMonth]);
+
+  useEffect(
+    () => () => {
+      if (previewPdf?.url) URL.revokeObjectURL(previewPdf.url);
+    },
+    [previewPdf],
+  );
+
+  const loadDashboard = async () => {
+    setDashboardLoading(true);
+    setDashboardError("");
+    try {
+      setDashboard(await fetchInvoiceDashboard(dashboardYear, dashboardMonth));
+    } catch (error) {
+      setDashboardError(
+        getErrorMessage(error, "Unable to load invoice dashboard."),
+      );
+    } finally {
+      setDashboardLoading(false);
+    }
+  };
 
   const runAction = async (actionId, operation, successMessage) => {
     setBusyAction(actionId);
@@ -202,6 +271,26 @@ export default function Invoices() {
     return succeeded;
   };
 
+  const handlePreview = async (pdfUrl, invoiceNumber) => {
+    if (!pdfUrl) {
+      setNotice({ type: "error", text: "No PDF preview is available for this invoice." });
+      return;
+    }
+    await runAction(
+      `preview-${invoiceNumber}`,
+      async () => {
+        const pdf = await fetchInvoicePdfPreview(pdfUrl);
+        const blob =
+          pdf instanceof Blob ? pdf : new Blob([pdf], { type: "application/pdf" });
+        setPreviewPdf({
+          label: invoiceNumber,
+          url: URL.createObjectURL(blob),
+        });
+      },
+      "Invoice PDF preview opened.",
+    );
+  };
+
   const handleEmail = async (invoice) => {
     const id = getInvoiceId(invoice);
     if (!id) {
@@ -263,6 +352,25 @@ export default function Invoices() {
     (sum, invoice) => sum + (Number(getAmount(invoice)) || 0),
     0,
   );
+  const dashboardSummary = dashboard?.summary || {};
+  const emailCounts = getDeliveryCounts(dashboardSummary.email);
+  const whatsappCounts = getDeliveryCounts(dashboardSummary.whatsapp);
+  const currentYear = new Date().getFullYear();
+  const dashboardYears = Array.from({ length: 7 }, (_, index) => currentYear - 3 + index);
+  const monthOptions = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ];
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-slate-50 font-sans">
@@ -357,6 +465,202 @@ export default function Invoices() {
               </button>
             </div>
           )}
+
+          <section className="space-y-4">
+            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Invoice dashboard</h2>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Monthly invoice totals and delivery status by client.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="sr-only" htmlFor="invoice-dashboard-month">Month</label>
+                <select
+                  id="invoice-dashboard-month"
+                  value={dashboardMonth}
+                  onChange={(event) => {
+                    setDashboardLoading(true);
+                    setDashboardMonth(Number(event.target.value));
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-cyan-500"
+                >
+                  {monthOptions.map((month, index) => (
+                    <option key={month} value={index + 1}>{month}</option>
+                  ))}
+                </select>
+                <label className="sr-only" htmlFor="invoice-dashboard-year">Year</label>
+                <select
+                  id="invoice-dashboard-year"
+                  value={dashboardYear}
+                  onChange={(event) => {
+                    setDashboardLoading(true);
+                    setDashboardYear(Number(event.target.value));
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-cyan-500"
+                >
+                  {dashboardYears.map((year) => (
+                    <option key={year} value={year}>{year}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={loadDashboard}
+                  disabled={dashboardLoading}
+                  aria-label="Refresh invoice dashboard"
+                  className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-4 w-4 ${dashboardLoading ? "animate-spin" : ""}`} />
+                </button>
+              </div>
+            </div>
+
+            {dashboardError && (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+                {dashboardError}
+                <button type="button" onClick={loadDashboard} className="ml-2 font-bold underline">
+                  Retry
+                </button>
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Invoices this month</p>
+                <p className="mt-1 text-2xl font-extrabold text-slate-900">
+                  {dashboardLoading ? "—" : dashboardSummary.invoiceCount ?? 0}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Monthly amount</p>
+                <p className="mt-1 text-xl font-extrabold text-slate-900">
+                  {dashboardLoading ? "—" : formatCurrency(dashboardSummary.totalAmount ?? 0)}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Email delivery</p>
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                  <span className="font-semibold text-emerald-700">Sent {emailCounts.sentCount}</span>
+                  <span className="font-semibold text-rose-700">Failed {emailCounts.failedCount}</span>
+                  <span className="text-slate-500">Not sent {emailCounts.notSentCount}</span>
+                </div>
+              </div>
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">WhatsApp delivery</p>
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                  <span className="font-semibold text-emerald-700">Sent {whatsappCounts.sentCount}</span>
+                  <span className="font-semibold text-rose-700">Failed {whatsappCounts.failedCount}</span>
+                  <span className="text-slate-500">Not sent {whatsappCounts.notSentCount}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+              <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
+                <h3 className="text-xs font-bold text-slate-800">
+                  Client breakdown
+                  {dashboard?.period && (
+                    <span className="ml-2 font-normal text-slate-500">
+                      {monthOptions[(dashboard.period.month || dashboardMonth) - 1]} {dashboard.period.year}
+                    </span>
+                  )}
+                </h3>
+              </div>
+              {dashboardLoading ? (
+                <div className="flex items-center justify-center gap-2 p-8 text-xs text-slate-500">
+                  <Loader2 className="h-4 w-4 animate-spin text-cyan-600" />
+                  Loading monthly dashboard…
+                </div>
+              ) : !dashboardError && (dashboard?.clients || []).length === 0 ? (
+                <p className="p-8 text-center text-xs text-slate-500">
+                  No client invoices found for this month.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {(dashboard?.clients || []).map((client, clientIndex) => (
+                    <article key={`${client.name || "client"}-${client.phone || clientIndex}`} className="p-4 sm:px-5">
+                      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <h4 className="text-xs font-bold text-slate-900">{client.name || "Unknown client"}</h4>
+                          {client.phone && <p className="mt-0.5 text-[10px] text-slate-500">{client.phone}</p>}
+                        </div>
+                        <span className="text-xs font-bold text-slate-800">
+                          {formatCurrency((client.months || []).reduce(
+                            (sum, entry) => sum + (Number(entry.totalAmount) || 0),
+                            0,
+                          ))}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 space-y-3">
+                        {(client.months || []).map((entry, monthIndex) => (
+                          <div key={`${entry.month || "month"}-${monthIndex}`} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                              <div>
+                                <span className="text-[11px] font-bold text-slate-700">{entry.month || "Selected month"}</span>
+                                <span className="ml-2 text-[10px] text-slate-500">
+                                  {(entry.invoices || []).length} {(entry.invoices || []).length === 1 ? "invoice" : "invoices"}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <span className="text-[11px] font-bold text-slate-800">{formatCurrency(entry.totalAmount)}</span>
+                                <span className="text-[10px] text-indigo-700">
+                                  Email: {Number(entry.email?.sentCount) || 0} sent · {Number(entry.email?.failedCount) || 0} failed
+                                </span>
+                                <span className="text-[10px] text-emerald-700">
+                                  WhatsApp: {Number(entry.whatsapp?.sentCount) || 0} sent · {Number(entry.whatsapp?.failedCount) || 0} failed
+                                </span>
+                              </div>
+                            </div>
+
+                            {(entry.invoices || []).length > 0 && (
+                              <div className="mt-2 divide-y divide-slate-200/70 border-t border-slate-200/70">
+                                {entry.invoices.map((invoice, invoiceIndex) => {
+                                  const invoiceNumber = invoice.invoiceNumber || `Invoice ${invoiceIndex + 1}`;
+                                  const previewAction = `preview-${invoiceNumber}`;
+                                  return (
+                                    <div key={`${invoiceNumber}-${invoiceIndex}`} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                                      <div className="flex min-w-0 items-center gap-3">
+                                        <span className="truncate text-[11px] font-semibold text-slate-800">{invoiceNumber}</span>
+                                        <span className="shrink-0 text-[11px] text-slate-600">{formatCurrency(invoice.total)}</span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(invoice.emailStatus)}`}>
+                                          Email: {invoice.emailStatus || "Not sent"}
+                                        </span>
+                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(invoice.whatsappStatus)}`}>
+                                          WhatsApp: {invoice.whatsappStatus || "Not sent"}
+                                        </span>
+                                        {invoice.pdfUrl && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handlePreview(invoice.pdfUrl, invoiceNumber)}
+                                            disabled={busyAction === previewAction}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-cyan-200 hover:text-cyan-700 disabled:opacity-50"
+                                          >
+                                            {busyAction === previewAction ? (
+                                              <Loader2 className="h-3 w-3 animate-spin" />
+                                            ) : (
+                                              <Eye className="h-3 w-3" />
+                                            )}
+                                            Preview PDF
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
 
           <section className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:flex-row sm:items-center">

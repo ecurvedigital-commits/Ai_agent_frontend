@@ -1,4 +1,5 @@
 import api from "../api/axios";
+import { backendBaseUrl } from "../api/axios";
 
 const getPayloadData = (response) => response?.data ?? response;
 
@@ -11,6 +12,34 @@ export const fetchInvoices = async () => {
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.data)) return payload.data;
   throw new Error("Unexpected invoices response");
+};
+
+export const fetchInvoiceDashboard = async (year, month) => {
+  const response = await api.get("/invoices/dashboard", {
+    params: { year, month },
+  });
+  const payload = getPayloadData(response);
+  if (payload?.success === false) {
+    throw new Error(payload.message || "Unable to load invoice dashboard");
+  }
+  const dashboard = payload?.data ?? payload;
+  if (!dashboard?.summary || !Array.isArray(dashboard.clients)) {
+    throw new Error("Unexpected invoice dashboard response");
+  }
+  return dashboard;
+};
+
+export const fetchInvoicePdfPreview = (pdfUrl) => {
+  if (
+    typeof pdfUrl !== "string" ||
+    !pdfUrl.startsWith("/api/invoices/") ||
+    !pdfUrl.includes("?preview=true")
+  ) {
+    throw new Error("Invalid invoice PDF preview URL");
+  }
+  return api.get(`${backendBaseUrl}${pdfUrl}`, {
+    responseType: "blob",
+  });
 };
 
 export const updateInvoiceProfile = (profile) =>
