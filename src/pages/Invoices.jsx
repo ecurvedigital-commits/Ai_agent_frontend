@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  Calendar,
   CheckCircle2,
-  Eye,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   Download,
+  Eye,
   FileSpreadsheet,
   FileText,
   ImagePlus,
@@ -14,8 +18,10 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   Settings2,
   Upload,
+  Users,
   X,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
@@ -36,10 +42,23 @@ import {
   uploadInvoiceLogo,
 } from "../../services/invoiceService";
 
+const MONTH_OPTIONS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
 const getErrorMessage = (error, fallback) =>
-  error?.response?.data?.message ||
-  error?.message ||
-  fallback;
+  error?.response?.data?.message || error?.message || fallback;
 
 const getInvoiceId = (invoice) => {
   const id = invoice?._id || invoice?.id || invoice?.invoiceId;
@@ -49,21 +68,40 @@ const getInvoiceId = (invoice) => {
   );
   return pdfPath ? decodeURIComponent(pdfPath[1]) : "";
 };
+
+const getInvoiceNumber = (invoice) =>
+  invoice?.invoiceNumber || invoice?.invoice_number || invoice?.number || "—";
+
+const getClientName = (invoice) =>
+  invoice?.clientName ||
+  invoice?.client?.name ||
+  invoice?.client ||
+  "Unknown client";
+
+const getClientContact = (invoice) =>
+  invoice?.email ||
+  invoice?.client?.email ||
+  invoice?.phone ||
+  invoice?.client?.phone ||
+  "";
+
 const getClientSelectionKey = (client, index) =>
   String(
     client?._id ||
       client?.id ||
       `${client?.name || "client"}-${client?.phone || index}`,
   );
+
 const getInvoiceSelectionKey = (invoice) =>
   getInvoiceId(invoice) ||
-  `${invoice?.clientName || ""}-${invoice?.phone || ""}-${getInvoiceNumber(invoice)}`;
-const getInvoiceNumber = (invoice) =>
-  invoice?.invoiceNumber || invoice?.invoice_number || invoice?.number || "—";
-const getClientName = (invoice) =>
-  invoice?.clientName || invoice?.client?.name || invoice?.client || "Unknown client";
+  `${getClientName(invoice)}-${invoice?.phone || ""}-${getInvoiceNumber(invoice)}`;
+
 const getAmount = (invoice) =>
-  invoice?.totalAmount ?? invoice?.total ?? invoice?.grandTotal ?? invoice?.amount;
+  invoice?.totalAmount ??
+  invoice?.total ??
+  invoice?.grandTotal ??
+  invoice?.amount;
+
 const formatCurrency = (amount) =>
   amount == null || amount === ""
     ? "—"
@@ -72,36 +110,110 @@ const formatCurrency = (amount) =>
         currency: "INR",
         maximumFractionDigits: 2,
       }).format(Number(amount) || 0);
+
 const formatDate = (date) => {
   if (!date) return "—";
   const parsedDate = new Date(date);
   return Number.isNaN(parsedDate.getTime())
     ? String(date)
-    : parsedDate.toLocaleDateString("en-IN");
+    : parsedDate.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
 };
+
+const toDateInputValue = (date) => {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return localDate.toISOString().slice(0, 10);
+};
+
+const getRecordDate = (invoice) =>
+  invoice?.importedAt ||
+  invoice?.createdAt ||
+  invoice?.invoiceDate ||
+  invoice?.date ||
+  null;
+
+const getImportDateKey = (invoice) => {
+  const raw = getRecordDate(invoice);
+  if (!raw) return "unknown";
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return "unknown";
+  return toDateInputValue(parsed);
+};
+
+const formatDateKey = (dateKey) => {
+  if (!dateKey || dateKey === "unknown") return "Unknown date";
+  const [year, month, day] = dateKey.split("-").map(Number);
+  if (!year || !month || !day) return dateKey;
+  return new Date(year, month - 1, day).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const matchesSelectedPeriod = (invoice, year, month) => {
+  const raw = getRecordDate(invoice);
+  if (raw) {
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.getFullYear() === year && parsed.getMonth() + 1 === month;
+    }
+  }
+  if (invoice?.billingMonth) {
+    const targetPrefix = `${year}-${String(month).padStart(2, "0")}`;
+    return String(invoice.billingMonth).startsWith(targetPrefix);
+  }
+  return false;
+};
+
 const getTemplateName = (template) =>
   template?.name || template?.templateName || template?.id || "";
+
 const getDeliveryCounts = (counts = {}) => ({
   sentCount: Number(counts?.sentCount) || 0,
   failedCount: Number(counts?.failedCount) || 0,
   notSentCount: Number(counts?.notSentCount) || 0,
 });
-const getStatusClass = (status) => {
-  const normalized = String(status || "Not sent").toLowerCase();
-  if (normalized === "sent" || normalized === "delivered") {
-    return "bg-emerald-50 text-emerald-700";
-  }
-  if (normalized === "failed") return "bg-rose-50 text-rose-700";
-  return "bg-slate-100 text-slate-600";
-};
+
 const getDeliveryStatus = (invoice, channel) =>
-  invoice?.[`${channel}Status`] ||
-  invoice?.[channel]?.status ||
-  "Not sent";
+  invoice?.[`${channel}Status`] || invoice?.[channel]?.status || "Not sent";
+
 const getWhatsappDeliveryStatus = (invoice) =>
   invoice?.whatsappDeliveryStatus ||
   invoice?.whatsappDelivery?.status ||
   "Not sent";
+
+const isSentStatus = (status) => {
+  const normalized = String(status || "").toLowerCase();
+  return normalized === "sent" || normalized === "delivered";
+};
+
+const isFailedStatus = (status) =>
+  String(status || "").toLowerCase() === "failed";
+
+const getStatusBadge = (status) => {
+  const normalized = String(status || "Not sent").toLowerCase();
+  if (normalized === "sent" || normalized === "delivered") {
+    return {
+      label: normalized === "delivered" ? "Delivered" : "Sent",
+      className: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    };
+  }
+  if (normalized === "failed") {
+    return {
+      label: "Failed",
+      className: "border-rose-200 bg-rose-50 text-rose-700",
+    };
+  }
+  return {
+    label: "Pending",
+    className: "border-amber-200 bg-amber-50 text-amber-700",
+  };
+};
+
 const getWhatsappError = (invoice) => {
   const candidates = [
     invoice?.whatsappError,
@@ -133,6 +245,7 @@ const getWhatsappError = (invoice) => {
     ""
   );
 };
+
 const getSkippedRowLabel = (row, index) => {
   if (typeof row === "string") return row;
   if (typeof row === "number") return `Row ${row}`;
@@ -141,10 +254,7 @@ const getSkippedRowLabel = (row, index) => {
     row?.reason || row?.message || row?.error || "Missing mobile number";
   return `${rowNumber != null ? `Row ${rowNumber}: ` : `Skipped row ${index + 1}: `}${reason}`;
 };
-const toDateInputValue = (date) => {
-  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return localDate.toISOString().slice(0, 10);
-};
+
 const createInvoiceDraft = () => {
   const today = toDateInputValue(new Date());
   const billingMonth = today.slice(0, 7);
@@ -161,10 +271,15 @@ const createInvoiceDraft = () => {
     clientEmail: "",
     clientPhone: "",
     placeOfSupply: "",
-    items: [{ description: "", hsnSac: "", quantity: 1, unitPrice: 0, taxRate: 0 }],
+    items: [
+      { description: "", hsnSac: "", quantity: 1, unitPrice: 0, taxRate: 0 },
+    ],
   };
 };
-const roundMoney = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+
+const roundMoney = (value) =>
+  Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+
 const makeInvoicePayload = (draft, profile) => {
   const items = draft.items.map((item) => {
     const quantity = Number(item.quantity) || 0;
@@ -182,8 +297,12 @@ const makeInvoicePayload = (draft, profile) => {
       taxAmount,
     };
   });
-  const subtotal = roundMoney(items.reduce((sum, item) => sum + item.amount, 0));
-  const taxTotal = roundMoney(items.reduce((sum, item) => sum + item.taxAmount, 0));
+  const subtotal = roundMoney(
+    items.reduce((sum, item) => sum + item.amount, 0),
+  );
+  const taxTotal = roundMoney(
+    items.reduce((sum, item) => sum + item.taxAmount, 0),
+  );
   return {
     invoiceNumber: draft.invoiceNumber.trim(),
     issueDate: draft.issueDate,
@@ -208,7 +327,116 @@ const makeInvoicePayload = (draft, profile) => {
   };
 };
 
+const getPageNumbers = (currentPage, totalPages) => {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+  const pages = [1];
+  const start = Math.max(2, currentPage - 1);
+  const end = Math.min(totalPages - 1, currentPage + 1);
+  if (start > 2) pages.push("...");
+  for (let page = start; page <= end; page += 1) pages.push(page);
+  if (end < totalPages - 1) pages.push("...");
+  pages.push(totalPages);
+  return pages;
+};
+
+function PaginationBar({
+  currentPage,
+  totalPages,
+  totalItems,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+  itemLabel = "items",
+}) {
+  if (totalItems === 0) return null;
+  const startItem = (currentPage - 1) * pageSize + 1;
+  const endItem = Math.min(currentPage * pageSize, totalItems);
+  const pages = getPageNumbers(currentPage, totalPages);
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+        <span>
+          Showing{" "}
+          <strong className="text-slate-900">
+            {startItem}–{endItem}
+          </strong>{" "}
+          of <strong className="text-slate-900">{totalItems}</strong>{" "}
+          {itemLabel}
+        </span>
+        {onPageSizeChange && (
+          <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+            Rows:
+            <select
+              value={pageSize}
+              onChange={(event) => onPageSizeChange(Number(event.target.value))}
+              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 outline-none focus:border-cyan-500"
+            >
+              {[10, 20, 50].map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => onPageChange(currentPage - 1)}
+          disabled={currentPage <= 1}
+          aria-label="Previous page"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+          Prev
+        </button>
+
+        {pages.map((page, index) =>
+          page === "..." ? (
+            <span
+              key={`ellipsis-${index}`}
+              className="px-2 text-xs text-slate-400"
+            >
+              ...
+            </span>
+          ) : (
+            <button
+              key={page}
+              type="button"
+              onClick={() => onPageChange(page)}
+              className={`min-w-[30px] rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+                page === currentPage
+                  ? "bg-slate-900 text-white"
+                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {page}
+            </button>
+          ),
+        )}
+
+        <button
+          type="button"
+          onClick={() => onPageChange(currentPage + 1)}
+          disabled={currentPage >= totalPages}
+          aria-label="Next page"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Next
+          <ChevronRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function Invoices() {
+  const initialDate = new Date();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -234,16 +462,28 @@ export default function Invoices() {
   const [invoicePreview, setInvoicePreview] = useState(null);
   const [whatsappInvoices, setWhatsappInvoices] = useState([]);
   const [selectedClientKeys, setSelectedClientKeys] = useState([]);
+  const [selectedInvoiceKeys, setSelectedInvoiceKeys] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
   const [templateError, setTemplateError] = useState("");
-  const initialDate = new Date();
   const [dashboardYear, setDashboardYear] = useState(initialDate.getFullYear());
-  const [dashboardMonth, setDashboardMonth] = useState(initialDate.getMonth() + 1);
+  const [dashboardMonth, setDashboardMonth] = useState(
+    initialDate.getMonth() + 1,
+  );
   const [dashboard, setDashboard] = useState(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState("");
   const [previewPdf, setPreviewPdf] = useState(null);
+  const [activeTab, setActiveTab] = useState("invoices");
+  const [periodMode, setPeriodMode] = useState("month");
+  const [selectedImportDate, setSelectedImportDate] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [invoicePage, setInvoicePage] = useState(1);
+  const [invoicePageSize, setInvoicePageSize] = useState(10);
+  const [clientSearch, setClientSearch] = useState("");
+  const [clientPage, setClientPage] = useState(1);
+  const [clientPageSize, setClientPageSize] = useState(10);
   const importInputRef = useRef(null);
   const logoInputRef = useRef(null);
 
@@ -259,6 +499,20 @@ export default function Invoices() {
       return [];
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadDashboard = async () => {
+    setDashboardLoading(true);
+    setDashboardError("");
+    try {
+      setDashboard(await fetchInvoiceDashboard(dashboardYear, dashboardMonth));
+    } catch (error) {
+      setDashboardError(
+        getErrorMessage(error, "Unable to load invoice dashboard."),
+      );
+    } finally {
+      setDashboardLoading(false);
     }
   };
 
@@ -313,20 +567,6 @@ export default function Invoices() {
     },
     [previewPdf],
   );
-
-  const loadDashboard = async () => {
-    setDashboardLoading(true);
-    setDashboardError("");
-    try {
-      setDashboard(await fetchInvoiceDashboard(dashboardYear, dashboardMonth));
-    } catch (error) {
-      setDashboardError(
-        getErrorMessage(error, "Unable to load invoice dashboard."),
-      );
-    } finally {
-      setDashboardLoading(false);
-    }
-  };
 
   const runAction = async (actionId, operation, successMessage) => {
     setBusyAction(actionId);
@@ -456,6 +696,7 @@ export default function Invoices() {
 
     setMobileMenuOpen(false);
     setSelectedClientKeys([]);
+    setSelectedInvoiceKeys([]);
     setProfileOpen(false);
     setInvoiceComposerOpen(false);
     setInvoicePreview(null);
@@ -469,6 +710,13 @@ export default function Invoices() {
     setNotice(null);
     setLoadError("");
     setDashboardError("");
+    setPeriodMode("month");
+    setSelectedImportDate("");
+    setSearchQuery("");
+    setStatusFilter("all");
+    setClientSearch("");
+    setInvoicePage(1);
+    setClientPage(1);
     setDashboardYear(year);
     setDashboardMonth(month);
     if (importInputRef.current) importInputRef.current.value = "";
@@ -519,9 +767,7 @@ export default function Invoices() {
 
   const handleGenerateInvoice = (event) => {
     event.preventDefault();
-    const items = invoiceDraft?.items.filter(
-      (item) => item.description.trim(),
-    );
+    const items = invoiceDraft?.items.filter((item) => item.description.trim());
     if (!invoiceDraft?.clientName.trim() || !items?.length) {
       setNotice({
         type: "error",
@@ -586,14 +832,16 @@ export default function Invoices() {
     const id = getInvoiceId(invoice);
     if (!id) {
       setNotice({ type: "error", text: "This invoice has no download ID." });
-      return;
+      return false;
     }
-    const succeeded = await runAction(
+    return runAction(
       `download-${id}`,
       async () => {
         const pdf = await downloadInvoicePdf(id);
         const blob =
-          pdf instanceof Blob ? pdf : new Blob([pdf], { type: "application/pdf" });
+          pdf instanceof Blob
+            ? pdf
+            : new Blob([pdf], { type: "application/pdf" });
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement("a");
         anchor.href = url;
@@ -605,12 +853,14 @@ export default function Invoices() {
       },
       "Invoice PDF downloaded.",
     );
-    return succeeded;
   };
 
   const handlePreview = async (pdfUrl, invoiceNumber) => {
     if (!pdfUrl) {
-      setNotice({ type: "error", text: "No PDF preview is available for this invoice." });
+      setNotice({
+        type: "error",
+        text: "No PDF preview is available for this invoice.",
+      });
       return;
     }
     await runAction(
@@ -618,7 +868,9 @@ export default function Invoices() {
       async () => {
         const pdf = await fetchInvoicePdfPreview(pdfUrl);
         const blob =
-          pdf instanceof Blob ? pdf : new Blob([pdf], { type: "application/pdf" });
+          pdf instanceof Blob
+            ? pdf
+            : new Blob([pdf], { type: "application/pdf" });
         setPreviewPdf({
           label: invoiceNumber,
           url: URL.createObjectURL(blob),
@@ -646,7 +898,7 @@ export default function Invoices() {
     if (targets.length === 0) {
       setNotice({
         type: "error",
-        text: "Select at least one client with invoices first.",
+        text: "Select at least one invoice first.",
       });
       return false;
     }
@@ -691,21 +943,14 @@ export default function Invoices() {
     );
   };
 
-  const handleBulkEmail = () =>
-    sendInvoiceBatch(
-      "bulk-email",
-      selectedClientInvoices,
-      (invoiceId) => emailInvoicePdf(invoiceId),
-    );
-
   const openWhatsappDialog = async (targets) => {
-    const targetInvoices = (Array.isArray(targets) ? targets : [targets]).filter(
-      Boolean,
-    );
+    const targetInvoices = (
+      Array.isArray(targets) ? targets : [targets]
+    ).filter(Boolean);
     if (targetInvoices.length === 0) {
       setNotice({
         type: "error",
-        text: "Select at least one client with invoices first.",
+        text: "Select at least one invoice first.",
       });
       return;
     }
@@ -724,7 +969,9 @@ export default function Invoices() {
       });
       if (firstTemplate) setSelectedTemplate(getTemplateName(firstTemplate));
       if (!firstTemplate) {
-        setTemplateError("No approved document-header templates are available.");
+        setTemplateError(
+          "No approved document-header templates are available.",
+        );
       }
     } catch (error) {
       setTemplateError(
@@ -736,10 +983,8 @@ export default function Invoices() {
   const handleWhatsappSend = async (event) => {
     event.preventDefault();
     if (whatsappInvoices.length === 0 || !selectedTemplate) return;
-    await sendInvoiceBatch(
-      "bulk-whatsapp",
-      whatsappInvoices,
-      (invoiceId) => sendInvoiceWhatsapp(invoiceId, selectedTemplate),
+    await sendInvoiceBatch("bulk-whatsapp", whatsappInvoices, (invoiceId) =>
+      sendInvoiceWhatsapp(invoiceId, selectedTemplate),
     );
     setWhatsappInvoices([]);
   };
@@ -751,34 +996,208 @@ export default function Invoices() {
         component.format?.toUpperCase() === "DOCUMENT",
     ),
   );
-  const totalValue = invoices.reduce(
-    (sum, invoice) => sum + (Number(getAmount(invoice)) || 0),
-    0,
+
+  const currentYear = new Date().getFullYear();
+  const dashboardYears = Array.from(
+    { length: 7 },
+    (_, index) => currentYear - 3 + index,
   );
+
+  const periodInvoices = useMemo(() => {
+    if (periodMode === "all") return invoices;
+    return invoices.filter((invoice) =>
+      matchesSelectedPeriod(invoice, dashboardYear, dashboardMonth),
+    );
+  }, [invoices, periodMode, dashboardYear, dashboardMonth]);
+
+  const importDateGroups = useMemo(() => {
+    const groups = new Map();
+    for (const invoice of periodInvoices) {
+      const key = getImportDateKey(invoice);
+      if (!groups.has(key)) {
+        groups.set(key, {
+          dateKey: key,
+          label: formatDateKey(key),
+          total: 0,
+          totalAmount: 0,
+          emailSent: 0,
+          emailPending: 0,
+          emailFailed: 0,
+          waSent: 0,
+          waPending: 0,
+          waFailed: 0,
+          sentAny: 0,
+          pendingAny: 0,
+        });
+      }
+      const group = groups.get(key);
+      const emailStatus = getDeliveryStatus(invoice, "email");
+      const waStatus = getDeliveryStatus(invoice, "whatsapp");
+      const waDelivery = getWhatsappDeliveryStatus(invoice);
+
+      const emailSent = isSentStatus(emailStatus);
+      const emailFailed = isFailedStatus(emailStatus);
+      const waSent = isSentStatus(waStatus) || isSentStatus(waDelivery);
+      const waFailed = isFailedStatus(waStatus) || isFailedStatus(waDelivery);
+
+      group.total += 1;
+      group.totalAmount += Number(getAmount(invoice)) || 0;
+
+      if (emailSent) group.emailSent += 1;
+      else if (emailFailed) group.emailFailed += 1;
+      else group.emailPending += 1;
+
+      if (waSent) group.waSent += 1;
+      else if (waFailed) group.waFailed += 1;
+      else group.waPending += 1;
+
+      if (emailSent || waSent) group.sentAny += 1;
+      if (!emailSent && !waSent) group.pendingAny += 1;
+    }
+
+    return Array.from(groups.values()).sort((a, b) => {
+      if (a.dateKey === "unknown") return 1;
+      if (b.dateKey === "unknown") return -1;
+      return b.dateKey.localeCompare(a.dateKey);
+    });
+  }, [periodInvoices]);
+
+  const periodStats = useMemo(() => {
+    let totalAmount = 0;
+    let emailSent = 0;
+    let emailPending = 0;
+    let emailFailed = 0;
+    let waSent = 0;
+    let waPending = 0;
+    let waFailed = 0;
+
+    for (const invoice of periodInvoices) {
+      totalAmount += Number(getAmount(invoice)) || 0;
+      const emailStatus = getDeliveryStatus(invoice, "email");
+      const waStatus = getDeliveryStatus(invoice, "whatsapp");
+      const waDelivery = getWhatsappDeliveryStatus(invoice);
+
+      if (isSentStatus(emailStatus)) emailSent += 1;
+      else if (isFailedStatus(emailStatus)) emailFailed += 1;
+      else emailPending += 1;
+
+      if (isSentStatus(waStatus) || isSentStatus(waDelivery)) waSent += 1;
+      else if (isFailedStatus(waStatus) || isFailedStatus(waDelivery))
+        waFailed += 1;
+      else waPending += 1;
+    }
+
+    return {
+      totalCount: periodInvoices.length,
+      totalAmount,
+      emailSent,
+      emailPending,
+      emailFailed,
+      waSent,
+      waPending,
+      waFailed,
+    };
+  }, [periodInvoices]);
+
+  const filteredInvoices = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return periodInvoices.filter((invoice) => {
+      if (
+        selectedImportDate &&
+        getImportDateKey(invoice) !== selectedImportDate
+      ) {
+        return false;
+      }
+
+      if (statusFilter !== "all") {
+        const emailStatus = getDeliveryStatus(invoice, "email");
+        const waStatus = getDeliveryStatus(invoice, "whatsapp");
+        const waDelivery = getWhatsappDeliveryStatus(invoice);
+        const emailSent = isSentStatus(emailStatus);
+        const waSent = isSentStatus(waStatus) || isSentStatus(waDelivery);
+        const anyFailed =
+          isFailedStatus(emailStatus) ||
+          isFailedStatus(waStatus) ||
+          isFailedStatus(waDelivery);
+
+        if (statusFilter === "sent" && !emailSent && !waSent) return false;
+        if (statusFilter === "pending" && (emailSent || waSent || anyFailed))
+          return false;
+        if (statusFilter === "failed" && !anyFailed) return false;
+      }
+
+      if (query) {
+        const haystack = [
+          getInvoiceNumber(invoice),
+          getClientName(invoice),
+          getClientContact(invoice),
+          invoice?.billingMonth,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+
+      return true;
+    });
+  }, [periodInvoices, selectedImportDate, statusFilter, searchQuery]);
+
+  const totalInvoicePages = Math.max(
+    1,
+    Math.ceil(filteredInvoices.length / invoicePageSize),
+  );
+  const safeInvoicePage = Math.min(invoicePage, totalInvoicePages);
+  const paginatedInvoices = useMemo(() => {
+    const start = (safeInvoicePage - 1) * invoicePageSize;
+    return filteredInvoices.slice(start, start + invoicePageSize);
+  }, [filteredInvoices, safeInvoicePage, invoicePageSize]);
+
+  const selectedInvoiceObjects = useMemo(
+    () =>
+      filteredInvoices.filter((invoice) =>
+        selectedInvoiceKeys.includes(getInvoiceSelectionKey(invoice)),
+      ),
+    [filteredInvoices, selectedInvoiceKeys],
+  );
+
+  const pageInvoiceKeys = paginatedInvoices.map(getInvoiceSelectionKey);
+  const allPageInvoicesSelected =
+    pageInvoiceKeys.length > 0 &&
+    pageInvoiceKeys.every((key) => selectedInvoiceKeys.includes(key));
+
   const dashboardSummary = dashboard?.summary || {};
   const emailCounts = getDeliveryCounts(dashboardSummary.email);
   const whatsappCounts = getDeliveryCounts(dashboardSummary.whatsapp);
-  const currentYear = new Date().getFullYear();
-  const dashboardYears = Array.from({ length: 7 }, (_, index) => currentYear - 3 + index);
-  const monthOptions = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ];
   const dashboardClients = dashboard?.clients || [];
+
+  const filteredClients = useMemo(() => {
+    const query = clientSearch.trim().toLowerCase();
+    if (!query) return dashboardClients;
+    return dashboardClients.filter((client) =>
+      [client?.name, client?.phone, client?.email]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(query),
+    );
+  }, [dashboardClients, clientSearch]);
+
+  const totalClientPages = Math.max(
+    1,
+    Math.ceil(filteredClients.length / clientPageSize),
+  );
+  const safeClientPage = Math.min(clientPage, totalClientPages);
+  const paginatedClients = useMemo(() => {
+    const start = (safeClientPage - 1) * clientPageSize;
+    return filteredClients.slice(start, start + clientPageSize);
+  }, [filteredClients, safeClientPage, clientPageSize]);
+
   const dashboardClientKeys = dashboardClients.map(getClientSelectionKey);
   const allClientsSelected =
     dashboardClientKeys.length > 0 &&
     dashboardClientKeys.every((key) => selectedClientKeys.includes(key));
+
   const selectedClientInvoices = dashboardClients
     .filter((client, index) =>
       selectedClientKeys.includes(getClientSelectionKey(client, index)),
@@ -793,15 +1212,31 @@ export default function Invoices() {
       ),
     )
     .filter(
-      (invoice, index, invoicesForSelection) =>
-        invoicesForSelection.findIndex(
+      (invoice, index, list) =>
+        list.findIndex(
           (item) =>
             getInvoiceSelectionKey(item) === getInvoiceSelectionKey(invoice),
         ) === index,
     );
+
   const draftTotals = invoiceDraft
     ? makeInvoicePayload(invoiceDraft, profile)
     : null;
+
+  const activePeriodLabel =
+    periodMode === "all"
+      ? "All Months"
+      : `${MONTH_OPTIONS[dashboardMonth - 1]} ${dashboardYear}`;
+
+  const handleBulkEmailFromInvoices = () =>
+    sendInvoiceBatch("bulk-email", selectedInvoiceObjects, (invoiceId) =>
+      emailInvoicePdf(invoiceId),
+    );
+
+  const handleBulkEmailFromClients = () =>
+    sendInvoiceBatch("bulk-email", selectedClientInvoices, (invoiceId) =>
+      emailInvoicePdf(invoiceId),
+    );
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-slate-50 font-sans">
@@ -824,7 +1259,7 @@ export default function Invoices() {
       )}
 
       <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-4 py-3 sm:px-6">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -834,54 +1269,60 @@ export default function Invoices() {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-700">
-              <FileText className="h-4 w-4" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-700">
+              <FileText className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <h1 className="truncate text-sm font-bold text-slate-900 sm:text-base">
-                Invoice Management
+                Invoices & Delivery Tracker
               </h1>
               <p className="hidden text-xs text-slate-500 sm:block">
-                Import, manage and deliver client invoices
+                Month-wise imports, sent vs pending tracking, and bulk delivery
               </p>
             </div>
           </div>
+
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={openInvoiceComposer}
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-800"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-700 px-3 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-cyan-800"
             >
               <Plus className="h-4 w-4" />
-              <span className="hidden sm:inline">Create invoice</span>
+              <span className="hidden sm:inline">Create Invoice</span>
             </button>
             <button
               type="button"
               onClick={openCompanyProfile}
               disabled={profileLoading}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <Settings2 className="h-4 w-4" />
-              <span className="hidden sm:inline">Company profile</span>
+              <span className="hidden md:inline">Company Profile</span>
             </button>
             <button
               type="button"
               onClick={() => setResetConfirmOpen(true)}
               disabled={Boolean(busyAction)}
-              className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-              title="Clear panel filters and temporary UI state"
+              title="Reset filters and selections"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
             >
               <RotateCcw className="h-4 w-4" />
-              <span className="hidden sm:inline">Reset view</span>
+              <span className="hidden md:inline">Reset</span>
             </button>
             <button
               type="button"
-              onClick={loadInvoices}
-              disabled={loading}
-              aria-label="Refresh invoices"
+              onClick={() => {
+                loadInvoices();
+                loadDashboard();
+              }}
+              disabled={loading || dashboardLoading}
+              aria-label="Refresh invoices and dashboard"
               className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-4 w-4 ${loading || dashboardLoading ? "animate-spin" : ""}`}
+              />
             </button>
           </div>
         </header>
@@ -897,130 +1338,883 @@ export default function Invoices() {
               }`}
             >
               {notice.type === "error" ? (
-                <AlertCircle className="h-4 w-4 shrink-0" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               ) : (
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
               )}
-              {notice.text}
+              <span className="flex-1">{notice.text}</span>
               <button
                 type="button"
                 aria-label="Dismiss notification"
                 onClick={() => setNotice(null)}
-                className="ml-auto"
+                className="rounded p-0.5 hover:bg-black/5"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
           )}
 
-          <section className="space-y-4">
-            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:px-5">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">Invoice dashboard</h2>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Monthly invoice totals and delivery status by client.
-                </p>
+          <section className="grid gap-4 lg:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs lg:col-span-2">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                    <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                    Import Invoices (Excel .xlsx)
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Upload your monthly Excel sheet. Rows sharing the same
+                    invoice number are automatically grouped.
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      handleImport(file);
+                    }}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => importInputRef.current?.click()}
+                    disabled={busyAction === "import"}
+                    className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                  >
+                    {busyAction === "import" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    {busyAction === "import" ? "Importing..." : "Import Excel"}
+                  </button>
+
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    onChange={handleLogoUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => logoInputRef.current?.click()}
+                    disabled={busyAction === "logo"}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    {busyAction === "logo" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-4 w-4" />
+                    )}
+                    Upload Logo
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="sr-only" htmlFor="invoice-dashboard-month">Month</label>
+
+              {importFile && (
+                <p
+                  className="mt-2 truncate text-[11px] text-slate-500"
+                  title={importFile.name}
+                >
+                  Selected file: {importFile.name}
+                </p>
+              )}
+
+              {(busyAction === "import" || busyAction === "logo") && (
+                <div className="mt-3 space-y-1">
+                  <div
+                    role="progressbar"
+                    aria-label="Upload progress"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-valuenow={uploadProgress}
+                    className="h-1.5 overflow-hidden rounded-full bg-slate-100"
+                  >
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-[width]"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                  <p className="text-right text-[11px] text-slate-500">
+                    {uploadProgress === 100
+                      ? "Processing..."
+                      : `Uploading ${uploadProgress}%`}
+                  </p>
+                </div>
+              )}
+
+              {importSummary && (
+                <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      Last Import: {importSummary.count} imported ·{" "}
+                      {importSummary.skippedCount} skipped
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setImportSummary(null)}
+                      className="text-emerald-700 hover:text-emerald-900"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {importSummary.skippedRowDetails.length > 0 && (
+                    <ul className="mt-1.5 list-inside list-disc space-y-0.5 text-[11px] text-emerald-800">
+                      {importSummary.skippedRowDetails
+                        .slice(0, 5)
+                        .map((row, index) => (
+                          <li
+                            key={`${getSkippedRowLabel(row, index)}-${index}`}
+                          >
+                            {getSkippedRowLabel(row, index)}
+                          </li>
+                        ))}
+                      {importSummary.skippedRowDetails.length > 5 && (
+                        <li>
+                          And {importSummary.skippedRowDetails.length - 5} more
+                          skipped rows
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                  <Calendar className="h-4 w-4 text-cyan-600" />
+                  Month Filter
+                </div>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPeriodMode("month");
+                      setSelectedImportDate("");
+                      setInvoicePage(1);
+                    }}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      periodMode === "month"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    Month
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPeriodMode("all");
+                      setSelectedImportDate("");
+                      setInvoicePage(1);
+                    }}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      periodMode === "all"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    All
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 <select
-                  id="invoice-dashboard-month"
+                  aria-label="Month"
                   value={dashboardMonth}
                   onChange={(event) => {
                     setDashboardLoading(true);
                     setSelectedClientKeys([]);
+                    setSelectedInvoiceKeys([]);
+                    setSelectedImportDate("");
+                    setPeriodMode("month");
+                    setInvoicePage(1);
+                    setClientPage(1);
                     setDashboardMonth(Number(event.target.value));
                   }}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-cyan-500"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-cyan-500"
                 >
-                  {monthOptions.map((month, index) => (
-                    <option key={month} value={index + 1}>{month}</option>
+                  {MONTH_OPTIONS.map((month, index) => (
+                    <option key={month} value={index + 1}>
+                      {month}
+                    </option>
                   ))}
                 </select>
-                <label className="sr-only" htmlFor="invoice-dashboard-year">Year</label>
+
                 <select
-                  id="invoice-dashboard-year"
+                  aria-label="Year"
                   value={dashboardYear}
                   onChange={(event) => {
                     setDashboardLoading(true);
                     setSelectedClientKeys([]);
+                    setSelectedInvoiceKeys([]);
+                    setSelectedImportDate("");
+                    setPeriodMode("month");
+                    setInvoicePage(1);
+                    setClientPage(1);
                     setDashboardYear(Number(event.target.value));
                   }}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-cyan-500"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-cyan-500"
                 >
                   {dashboardYears.map((year) => (
-                    <option key={year} value={year}>{year}</option>
+                    <option key={year} value={year}>
+                      {year}
+                    </option>
                   ))}
                 </select>
+              </div>
+              <p className="mt-2 text-[11px] text-slate-500">
+                Showing data for{" "}
+                <strong className="text-slate-700">{activePeriodLabel}</strong>
+              </p>
+            </div>
+          </section>
+
+          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Total Invoices ({activePeriodLabel})
+                </p>
+                <FileText className="h-4 w-4 text-cyan-600" />
+              </div>
+              <p className="mt-2 text-2xl font-extrabold text-slate-900">
+                {loading ? "—" : periodStats.totalCount}
+              </p>
+              <p className="mt-1 text-xs font-medium text-slate-500">
+                Amount:{" "}
+                <span className="font-semibold text-slate-800">
+                  {loading ? "—" : formatCurrency(periodStats.totalAmount)}
+                </span>
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Import Dates
+                </p>
+                <Clock className="h-4 w-4 text-amber-600" />
+              </div>
+              <p className="mt-2 text-2xl font-extrabold text-slate-900">
+                {loading ? "—" : importDateGroups.length}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {importDateGroups.length > 0
+                  ? `Latest: ${importDateGroups[0].label}`
+                  : "No imports in this period"}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+                  Email Delivery
+                </p>
+                <Mail className="h-4 w-4 text-indigo-600" />
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-extrabold text-emerald-700">
+                  {periodMode === "month" && !dashboardLoading
+                    ? emailCounts.sentCount
+                    : periodStats.emailSent}
+                </span>
+                <span className="text-xs text-slate-500">Sent</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-medium">
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">
+                  Pending:{" "}
+                  {periodMode === "month" && !dashboardLoading
+                    ? emailCounts.notSentCount
+                    : periodStats.emailPending}
+                </span>
+                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700">
+                  Failed:{" "}
+                  {periodMode === "month" && !dashboardLoading
+                    ? emailCounts.failedCount
+                    : periodStats.emailFailed}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                  WhatsApp Delivery
+                </p>
+                <MessageCircle className="h-4 w-4 text-emerald-600" />
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-extrabold text-emerald-700">
+                  {periodMode === "month" && !dashboardLoading
+                    ? whatsappCounts.sentCount
+                    : periodStats.waSent}
+                </span>
+                <span className="text-xs text-slate-500">Sent</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-medium">
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">
+                  Pending:{" "}
+                  {periodMode === "month" && !dashboardLoading
+                    ? whatsappCounts.notSentCount
+                    : periodStats.waPending}
+                </span>
+                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700">
+                  Failed:{" "}
+                  {periodMode === "month" && !dashboardLoading
+                    ? whatsappCounts.failedCount
+                    : periodStats.waFailed}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:p-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Date-wise Import Breakdown ({activePeriodLabel})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  See which date invoices were imported, how many were sent, and
+                  how many are still pending. Click a date to filter the list
+                  below.
+                </p>
+              </div>
+              {selectedImportDate && (
                 <button
                   type="button"
-                  onClick={loadDashboard}
-                  disabled={dashboardLoading}
-                  aria-label="Refresh invoice dashboard"
-                  className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  onClick={() => {
+                    setSelectedImportDate("");
+                    setInvoicePage(1);
+                  }}
+                  className="inline-flex items-center gap-1 self-start rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-800 hover:bg-cyan-100"
                 >
-                  <RefreshCw className={`h-4 w-4 ${dashboardLoading ? "animate-spin" : ""}`} />
+                  <X className="h-3.5 w-3.5" />
+                  Clear date ({formatDateKey(selectedImportDate)})
                 </button>
-              </div>
+              )}
             </div>
 
-            {dashboardError && (
-              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-                {dashboardError}
-                <button type="button" onClick={loadDashboard} className="ml-2 font-bold underline">
-                  Retry
-                </button>
+            {loading ? (
+              <div className="flex items-center gap-2 py-6 text-xs text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin text-cyan-600" />
+                Loading import dates...
+              </div>
+            ) : importDateGroups.length === 0 ? (
+              <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
+                No invoices imported for {activePeriodLabel}.{" "}
+                {periodMode === "month" && invoices.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPeriodMode("all");
+                      setInvoicePage(1);
+                    }}
+                    className="ml-1 font-semibold text-cyan-700 underline"
+                  >
+                    View all {invoices.length} invoices across all months
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {importDateGroups.map((group) => {
+                  const isSelected = selectedImportDate === group.dateKey;
+                  return (
+                    <button
+                      key={group.dateKey}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab("invoices");
+                        setSelectedImportDate((current) =>
+                          current === group.dateKey ? "" : group.dateKey,
+                        );
+                        setInvoicePage(1);
+                      }}
+                      className={`flex flex-col gap-2 rounded-xl border p-3.5 text-left transition-all ${
+                        isSelected
+                          ? "border-cyan-500 bg-cyan-50/60 ring-2 ring-cyan-500/20"
+                          : "border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:bg-white"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900">
+                          {group.label}
+                        </span>
+                        <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white">
+                          {group.total} imported
+                        </span>
+                      </div>
+
+                      <div className="text-xs font-semibold text-slate-700">
+                        {formatCurrency(group.totalAmount)}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5 border-t border-slate-200/70 pt-2 text-[10px]">
+                        <div className="space-y-0.5">
+                          <span className="font-bold text-indigo-700">
+                            Email
+                          </span>
+                          <div className="text-slate-600">
+                            {group.emailSent} sent · {group.emailPending}{" "}
+                            pending
+                            {group.emailFailed > 0 &&
+                              ` · ${group.emailFailed} failed`}
+                          </div>
+                        </div>
+                        <div className="space-y-0.5">
+                          <span className="font-bold text-emerald-700">
+                            WhatsApp
+                          </span>
+                          <div className="text-slate-600">
+                            {group.waSent} sent · {group.waPending} pending
+                            {group.waFailed > 0 &&
+                              ` · ${group.waFailed} failed`}
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             )}
+          </section>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Invoices this month</p>
-                <p className="mt-1 text-2xl font-extrabold text-slate-900">
-                  {dashboardLoading ? "—" : dashboardSummary.invoiceCount ?? 0}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Monthly amount</p>
-                <p className="mt-1 text-xl font-extrabold text-slate-900">
-                  {dashboardLoading ? "—" : formatCurrency(dashboardSummary.totalAmount ?? 0)}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Email delivery</p>
-                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
-                  <span className="font-semibold text-emerald-700">Sent {emailCounts.sentCount}</span>
-                  <span className="font-semibold text-rose-700">Failed {emailCounts.failedCount}</span>
-                  <span className="text-slate-500">Not sent {emailCounts.notSentCount}</span>
-                </div>
-              </div>
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">WhatsApp delivery</p>
-                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
-                  <span className="font-semibold text-emerald-700">Sent {whatsappCounts.sentCount}</span>
-                  <span className="font-semibold text-rose-700">Failed {whatsappCounts.failedCount}</span>
-                  <span className="text-slate-500">Not sent {whatsappCounts.notSentCount}</span>
-                </div>
+          <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+            <div className="flex flex-col gap-3 border-b border-slate-200/80 px-4 pt-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("invoices")}
+                  className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition-colors ${
+                    activeTab === "invoices"
+                      ? "border-cyan-600 text-cyan-700"
+                      : "border-transparent text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <FileText className="h-4 w-4" />
+                  Invoices List
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-700">
+                    {filteredInvoices.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("clients")}
+                  className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition-colors ${
+                    activeTab === "clients"
+                      ? "border-cyan-600 text-cyan-700"
+                      : "border-transparent text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <Users className="h-4 w-4" />
+                  Client Breakdown ({MONTH_OPTIONS[dashboardMonth - 1]})
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-700">
+                    {filteredClients.length}
+                  </span>
+                </button>
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
-              <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <h3 className="text-xs font-bold text-slate-800">
-                    Client breakdown
-                    {dashboard?.period && (
-                      <span className="ml-2 font-normal text-slate-500">
-                        {monthOptions[(dashboard.period.month || dashboardMonth) - 1]} {dashboard.period.year}
-                      </span>
-                    )}
-                  </h3>
+            {activeTab === "invoices" ? (
+              <div>
+                <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <div className="flex flex-1 flex-wrap items-center gap-2">
+                    <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(event) => {
+                          setSearchQuery(event.target.value);
+                          setInvoicePage(1);
+                        }}
+                        placeholder="Search invoice #, client, email, phone..."
+                        className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-cyan-500"
+                      />
+                    </div>
+
+                    <select
+                      aria-label="Filter by delivery status"
+                      value={statusFilter}
+                      onChange={(event) => {
+                        setStatusFilter(event.target.value);
+                        setInvoicePage(1);
+                      }}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-cyan-500"
+                    >
+                      <option value="all">All Statuses</option>
+                      <option value="sent">Sent (Email or WhatsApp)</option>
+                      <option value="pending">Pending (Not Sent)</option>
+                      <option value="failed">Failed</option>
+                    </select>
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="mr-1 inline-flex items-center gap-1.5 text-[10px] font-medium text-slate-600">
+                    {selectedInvoiceObjects.length > 0 && (
+                      <>
+                        <span className="text-xs font-semibold text-slate-600">
+                          {selectedInvoiceObjects.length} selected
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleBulkEmailFromInvoices}
+                          disabled={busyAction === "bulk-email"}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                        >
+                          {busyAction === "bulk-email" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Mail className="h-3.5 w-3.5" />
+                          )}
+                          Email Selected
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openWhatsappDialog(selectedInvoiceObjects)
+                          }
+                          disabled={busyAction === "bulk-whatsapp"}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          {busyAction === "bulk-whatsapp" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <MessageCircle className="h-3.5 w-3.5" />
+                          )}
+                          WhatsApp Selected
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedInvoiceKeys([])}
+                          className="rounded-xl px-2 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-200/60"
+                        >
+                          Clear
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {loadError && (
+                  <div
+                    role="alert"
+                    className="m-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+                  >
+                    {loadError}
+                    <button
+                      type="button"
+                      onClick={loadInvoices}
+                      className="ml-2 font-bold underline"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[900px] text-left">
+                    <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="w-10 px-4 py-3">
+                          <input
+                            type="checkbox"
+                            aria-label="Select all invoices on this page"
+                            checked={allPageInvoicesSelected}
+                            disabled={paginatedInvoices.length === 0 || loading}
+                            onChange={(event) => {
+                              if (event.target.checked) {
+                                setSelectedInvoiceKeys((current) => [
+                                  ...new Set([...current, ...pageInvoiceKeys]),
+                                ]);
+                              } else {
+                                setSelectedInvoiceKeys((current) =>
+                                  current.filter(
+                                    (key) => !pageInvoiceKeys.includes(key),
+                                  ),
+                                );
+                              }
+                            }}
+                            className="rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                          />
+                        </th>
+                        <th className="px-4 py-3 font-bold">
+                          Invoice & Imported
+                        </th>
+                        <th className="px-4 py-3 font-bold">Client</th>
+                        <th className="px-4 py-3 font-bold">
+                          Invoice / Due Date
+                        </th>
+                        <th className="px-4 py-3 text-right font-bold">
+                          Amount
+                        </th>
+                        <th className="px-4 py-3 font-bold">Delivery Status</th>
+                        <th className="px-4 py-3 text-right font-bold">
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {loading ? (
+                        <tr>
+                          <td
+                            colSpan="7"
+                            className="px-5 py-12 text-center text-xs text-slate-500"
+                          >
+                            <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-cyan-600" />
+                            Loading invoices...
+                          </td>
+                        </tr>
+                      ) : !loadError && paginatedInvoices.length === 0 ? (
+                        <tr>
+                          <td colSpan="7" className="px-5 py-12 text-center">
+                            <FileText className="mx-auto mb-2 h-7 w-7 text-slate-300" />
+                            <p className="text-xs font-semibold text-slate-700">
+                              No invoices match your current filters
+                            </p>
+                            <p className="mt-1 text-[11px] text-slate-400">
+                              Try changing the month, clearing the date filter,
+                              or importing an Excel sheet.
+                            </p>
+                          </td>
+                        </tr>
+                      ) : (
+                        paginatedInvoices.map((invoice, index) => {
+                          const selectionKey = getInvoiceSelectionKey(invoice);
+                          const invoiceId = getInvoiceId(invoice);
+                          const invoiceNumber = getInvoiceNumber(invoice);
+                          const rowKey =
+                            invoiceId || `${invoiceNumber}-${index}`;
+                          const emailing = busyAction === `email-${invoiceId}`;
+                          const downloading =
+                            busyAction === `download-${invoiceId}`;
+                          const previewing =
+                            busyAction === `preview-${invoiceNumber}`;
+
+                          const emailStatus = getDeliveryStatus(
+                            invoice,
+                            "email",
+                          );
+                          const waStatus = getDeliveryStatus(
+                            invoice,
+                            "whatsapp",
+                          );
+                          const waDelivery = getWhatsappDeliveryStatus(invoice);
+                          const waError = getWhatsappError(invoice);
+                          const emailBadge = getStatusBadge(emailStatus);
+                          const waBadge = getStatusBadge(
+                            isSentStatus(waDelivery) ||
+                              isFailedStatus(waDelivery)
+                              ? waDelivery
+                              : waStatus,
+                          );
+                          const importDateLabel = formatDateKey(
+                            getImportDateKey(invoice),
+                          );
+
+                          return (
+                            <tr
+                              key={rowKey}
+                              className="text-xs hover:bg-slate-50/70"
+                            >
+                              <td className="px-4 py-3.5">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select invoice ${invoiceNumber}`}
+                                  checked={selectedInvoiceKeys.includes(
+                                    selectionKey,
+                                  )}
+                                  onChange={(event) =>
+                                    setSelectedInvoiceKeys((current) =>
+                                      event.target.checked
+                                        ? [
+                                            ...new Set([
+                                              ...current,
+                                              selectionKey,
+                                            ]),
+                                          ]
+                                        : current.filter(
+                                            (key) => key !== selectionKey,
+                                          ),
+                                    )
+                                  }
+                                  className="rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                                />
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <p className="font-bold text-slate-900">
+                                  {invoiceNumber}
+                                </p>
+                                <p className="mt-0.5 text-[10px] text-slate-500">
+                                  Imported: {importDateLabel}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <p className="font-semibold text-slate-800">
+                                  {getClientName(invoice)}
+                                </p>
+                                <p className="mt-0.5 text-[10px] text-slate-500">
+                                  {getClientContact(invoice) || "No contact"}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3.5 text-slate-600">
+                                <p>
+                                  {formatDate(
+                                    invoice.date || invoice.invoiceDate,
+                                  )}
+                                </p>
+                                <p className="mt-0.5 text-[10px] text-slate-400">
+                                  Due:{" "}
+                                  {formatDate(
+                                    invoice.dueDate || invoice.due_date,
+                                  )}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3.5 text-right font-bold text-slate-900">
+                                {formatCurrency(getAmount(invoice))}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${emailBadge.className}`}
+                                  >
+                                    <Mail className="h-2.5 w-2.5" />
+                                    {emailBadge.label}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${waBadge.className}`}
+                                  >
+                                    <MessageCircle className="h-2.5 w-2.5" />
+                                    {waBadge.label}
+                                  </span>
+                                </div>
+                                {waError && (
+                                  <p
+                                    className="mt-1 max-w-[220px] truncate text-[10px] text-rose-600"
+                                    title={waError}
+                                  >
+                                    {waError}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <div className="flex justify-end gap-1.5">
+                                  {invoice.pdfUrl && (
+                                    <button
+                                      type="button"
+                                      title="Preview PDF"
+                                      aria-label={`Preview invoice ${invoiceNumber}`}
+                                      disabled={previewing}
+                                      onClick={() =>
+                                        handlePreview(
+                                          invoice.pdfUrl,
+                                          invoiceNumber,
+                                        )
+                                      }
+                                      className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-700 disabled:opacity-50"
+                                    >
+                                      {previewing ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      ) : (
+                                        <Eye className="h-3.5 w-3.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    title="Download PDF"
+                                    aria-label={`Download invoice ${invoiceNumber}`}
+                                    disabled={downloading || loading}
+                                    onClick={() => handleDownload(invoice)}
+                                    className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-700 disabled:opacity-50"
+                                  >
+                                    {downloading ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Download className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Email PDF"
+                                    aria-label={`Email invoice ${invoiceNumber}`}
+                                    disabled={emailing || loading}
+                                    onClick={() => handleEmail(invoice)}
+                                    className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50"
+                                  >
+                                    {emailing ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Mail className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Send on WhatsApp"
+                                    aria-label={`Send invoice ${invoiceNumber} on WhatsApp`}
+                                    disabled={loading}
+                                    onClick={() => openWhatsappDialog(invoice)}
+                                    className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-50"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <PaginationBar
+                  currentPage={safeInvoicePage}
+                  totalPages={totalInvoicePages}
+                  totalItems={filteredInvoices.length}
+                  pageSize={invoicePageSize}
+                  onPageChange={setInvoicePage}
+                  onPageSizeChange={(size) => {
+                    setInvoicePageSize(size);
+                    setInvoicePage(1);
+                  }}
+                  itemLabel="invoices"
+                />
+              </div>
+            ) : (
+              <div>
+                <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <div className="flex flex-1 flex-wrap items-center gap-3">
+                    <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="search"
+                        value={clientSearch}
+                        onChange={(event) => {
+                          setClientSearch(event.target.value);
+                          setClientPage(1);
+                        }}
+                        placeholder="Search client name or phone..."
+                        className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-cyan-500"
+                      />
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
                       <input
                         type="checkbox"
                         checked={allClientsSelected}
-                        disabled={dashboardLoading || dashboardClientKeys.length === 0}
+                        disabled={
+                          dashboardLoading || dashboardClientKeys.length === 0
+                        }
                         onChange={(event) =>
                           setSelectedClientKeys(
                             event.target.checked ? dashboardClientKeys : [],
@@ -1028,438 +2222,287 @@ export default function Invoices() {
                         }
                         className="rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
                       />
-                      Select all
+                      Select all clients
                     </label>
-                    <span className="text-[10px] text-slate-500">
-                      {selectedClientKeys.length} clients · {selectedClientInvoices.length} invoices
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-slate-500">
+                      {selectedClientKeys.length} clients ·{" "}
+                      {selectedClientInvoices.length} invoices
                     </span>
                     <button
                       type="button"
-                      onClick={handleBulkEmail}
-                      disabled={selectedClientInvoices.length === 0 || busyAction === "bulk-email" || dashboardLoading}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                      onClick={handleBulkEmailFromClients}
+                      disabled={
+                        selectedClientInvoices.length === 0 ||
+                        busyAction === "bulk-email" ||
+                        dashboardLoading
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
                     >
                       {busyAction === "bulk-email" ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <Mail className="h-3 w-3" />
+                        <Mail className="h-3.5 w-3.5" />
                       )}
-                      Email selected
+                      Email Selected
                     </button>
                     <button
                       type="button"
                       onClick={() => openWhatsappDialog(selectedClientInvoices)}
-                      disabled={selectedClientInvoices.length === 0 || busyAction === "bulk-whatsapp" || dashboardLoading}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                      disabled={
+                        selectedClientInvoices.length === 0 ||
+                        busyAction === "bulk-whatsapp" ||
+                        dashboardLoading
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
                     >
                       {busyAction === "bulk-whatsapp" ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <MessageCircle className="h-3 w-3" />
+                        <MessageCircle className="h-3.5 w-3.5" />
                       )}
-                      WhatsApp selected
+                      WhatsApp Selected
                     </button>
                   </div>
                 </div>
-              </div>
-              {dashboardLoading ? (
-                <div className="flex items-center justify-center gap-2 p-8 text-xs text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin text-cyan-600" />
-                  Loading monthly dashboard…
-                </div>
-              ) : !dashboardError && (dashboard?.clients || []).length === 0 ? (
-                <p className="p-8 text-center text-xs text-slate-500">
-                  No client invoices found for this month.
-                </p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {dashboardClients.map((client, clientIndex) => {
-                    const clientKey = getClientSelectionKey(client, clientIndex);
-                    return (
-                    <article key={clientKey} className="p-4 sm:px-5">
-                      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex items-start gap-2">
-                          <input
-                            type="checkbox"
-                            aria-label={`Select invoices for ${client.name || "client"}`}
-                            checked={selectedClientKeys.includes(clientKey)}
-                            disabled={dashboardLoading}
-                            onChange={(event) =>
-                              setSelectedClientKeys((current) =>
-                                event.target.checked
-                                  ? [...new Set([...current, clientKey])]
-                                  : current.filter((key) => key !== clientKey),
-                              )
-                            }
-                            className="mt-0.5 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
-                          />
-                          <div>
-                            <h4 className="text-xs font-bold text-slate-900">{client.name || "Unknown client"}</h4>
-                            {client.phone && <p className="mt-0.5 text-[10px] text-slate-500">{client.phone}</p>}
-                          </div>
-                        </div>
-                        <span className="text-xs font-bold text-slate-800">
-                          {formatCurrency((client.months || []).reduce(
-                            (sum, entry) => sum + (Number(entry.totalAmount) || 0),
-                            0,
-                          ))}
-                        </span>
-                      </div>
 
-                      <div className="mt-3 space-y-3">
-                        {(client.months || []).map((entry, monthIndex) => (
-                          <div key={`${entry.month || "month"}-${monthIndex}`} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                {dashboardError && (
+                  <div
+                    role="alert"
+                    className="m-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+                  >
+                    {dashboardError}
+                    <button
+                      type="button"
+                      onClick={loadDashboard}
+                      className="ml-2 font-bold underline"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {dashboardLoading ? (
+                  <div className="flex items-center justify-center gap-2 p-10 text-xs text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin text-cyan-600" />
+                    Loading monthly client breakdown...
+                  </div>
+                ) : !dashboardError && paginatedClients.length === 0 ? (
+                  <p className="p-10 text-center text-xs text-slate-500">
+                    No client invoices found for{" "}
+                    {MONTH_OPTIONS[dashboardMonth - 1]} {dashboardYear}.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {paginatedClients.map((client, clientIndex) => {
+                      const originalIndex = dashboardClients.indexOf(client);
+                      const clientKey = getClientSelectionKey(
+                        client,
+                        originalIndex >= 0 ? originalIndex : clientIndex,
+                      );
+                      const clientTotal = (client.months || []).reduce(
+                        (sum, entry) => sum + (Number(entry.totalAmount) || 0),
+                        0,
+                      );
+
+                      return (
+                        <article key={clientKey} className="p-4 sm:px-5">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex items-start gap-2.5">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select invoices for ${client.name || "client"}`}
+                                checked={selectedClientKeys.includes(clientKey)}
+                                disabled={dashboardLoading}
+                                onChange={(event) =>
+                                  setSelectedClientKeys((current) =>
+                                    event.target.checked
+                                      ? [...new Set([...current, clientKey])]
+                                      : current.filter(
+                                          (key) => key !== clientKey,
+                                        ),
+                                  )
+                                }
+                                className="mt-0.5 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                              />
                               <div>
-                                <span className="text-[11px] font-bold text-slate-700">{entry.month || "Selected month"}</span>
-                                <span className="ml-2 text-[10px] text-slate-500">
-                                  {(entry.invoices || []).length} {(entry.invoices || []).length === 1 ? "invoice" : "invoices"}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <span className="text-[11px] font-bold text-slate-800">{formatCurrency(entry.totalAmount)}</span>
-                                <span className="text-[10px] text-indigo-700">
-                                  Email: {Number(entry.email?.sentCount) || 0} sent · {Number(entry.email?.failedCount) || 0} failed
-                                </span>
-                                <span className="text-[10px] text-emerald-700">
-                                  WhatsApp: {Number(entry.whatsapp?.sentCount) || 0} sent · {Number(entry.whatsapp?.failedCount) || 0} failed
-                                </span>
+                                <h4 className="text-xs font-bold text-slate-900">
+                                  {client.name || "Unknown client"}
+                                </h4>
+                                {client.phone && (
+                                  <p className="mt-0.5 text-[11px] text-slate-500">
+                                    {client.phone}
+                                  </p>
+                                )}
                               </div>
                             </div>
-
-                            {(entry.invoices || []).length > 0 && (
-                              <div className="mt-2 divide-y divide-slate-200/70 border-t border-slate-200/70">
-                                {entry.invoices.map((invoice, invoiceIndex) => {
-                                  const invoiceNumber = invoice.invoiceNumber || `Invoice ${invoiceIndex + 1}`;
-                                  const previewAction = `preview-${invoiceNumber}`;
-                                  const emailStatus = getDeliveryStatus(invoice, "email");
-                                  const whatsappStatus = getDeliveryStatus(invoice, "whatsapp");
-                                  const whatsappDeliveryStatus = getWhatsappDeliveryStatus(invoice);
-                                  const whatsappError = getWhatsappError(invoice);
-                                  return (
-                                    <div key={`${invoiceNumber}-${invoiceIndex}`} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                                      <div className="flex min-w-0 items-center gap-3">
-                                        <span className="truncate text-[11px] font-semibold text-slate-800">{invoiceNumber}</span>
-                                        <span className="shrink-0 text-[11px] text-slate-600">{formatCurrency(invoice.total)}</span>
-                                      </div>
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(emailStatus)}`}>
-                                          Email: {emailStatus}
-                                        </span>
-                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(whatsappStatus)}`}>
-                                          WhatsApp: {whatsappStatus}
-                                        </span>
-                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(whatsappDeliveryStatus)}`}>
-                                          Delivery: {whatsappDeliveryStatus}
-                                        </span>
-                                        {invoice.pdfUrl && (
-                                          <button
-                                            type="button"
-                                            onClick={() => handlePreview(invoice.pdfUrl, invoiceNumber)}
-                                            disabled={busyAction === previewAction}
-                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-cyan-200 hover:text-cyan-700 disabled:opacity-50"
-                                          >
-                                            {busyAction === previewAction ? (
-                                              <Loader2 className="h-3 w-3 animate-spin" />
-                                            ) : (
-                                              <Eye className="h-3 w-3" />
-                                            )}
-                                            Preview PDF
-                                          </button>
-                                        )}
-                                      </div>
-                                      {(whatsappError ||
-                                        String(whatsappStatus).toLowerCase() === "failed" ||
-                                        String(whatsappDeliveryStatus).toLowerCase() === "failed") && (
-                                        <p className="text-[10px] text-rose-700 sm:ml-auto">
-                                          WhatsApp detail: {whatsappError || "Delivery failed; no error details were provided."}
-                                        </p>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
+                            <span className="text-xs font-bold text-slate-900">
+                              {formatCurrency(clientTotal)}
+                            </span>
                           </div>
-                        ))}
-                      </div>
-                    </article>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
 
-          <section className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:flex-row sm:items-center">
-              <div>
-                <div className="mb-1 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-                  Import Excel invoices
-                </div>
-                <p className="text-[11px] leading-relaxed text-slate-500">
-                  Choose an .xlsx workbook to import it immediately. Same invoice-number rows are grouped. The backend creates a default company profile on first use; add your details and logo any time.
-                </p>
-              </div>
-              <div className="flex min-w-0 flex-col gap-2 sm:w-72">
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    handleImport(file);
+                          <div className="mt-3 space-y-2.5">
+                            {(client.months || []).map((entry, monthIndex) => (
+                              <div
+                                key={`${entry.month || "month"}-${monthIndex}`}
+                                className="rounded-xl border border-slate-200/70 bg-slate-50/70 p-3"
+                              >
+                                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs font-bold text-slate-800">
+                                      {entry.month || "Selected month"}
+                                    </span>
+                                    <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                                      {(entry.invoices || []).length}{" "}
+                                      {(entry.invoices || []).length === 1
+                                        ? "invoice"
+                                        : "invoices"}
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                                    <span className="font-bold text-slate-900">
+                                      {formatCurrency(entry.totalAmount)}
+                                    </span>
+                                    <span className="text-indigo-700">
+                                      Email:{" "}
+                                      {Number(entry.email?.sentCount) || 0} sent
+                                      · {Number(entry.email?.failedCount) || 0}{" "}
+                                      failed
+                                    </span>
+                                    <span className="text-emerald-700">
+                                      WhatsApp:{" "}
+                                      {Number(entry.whatsapp?.sentCount) || 0}{" "}
+                                      sent ·{" "}
+                                      {Number(entry.whatsapp?.failedCount) || 0}{" "}
+                                      failed
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {(entry.invoices || []).length > 0 && (
+                                  <div className="mt-2 divide-y divide-slate-200/70 border-t border-slate-200/70">
+                                    {entry.invoices.map(
+                                      (invoice, invoiceIndex) => {
+                                        const invoiceNumber =
+                                          invoice.invoiceNumber ||
+                                          `Invoice ${invoiceIndex + 1}`;
+                                        const previewAction = `preview-${invoiceNumber}`;
+                                        const emailStatus = getDeliveryStatus(
+                                          invoice,
+                                          "email",
+                                        );
+                                        const whatsappStatus =
+                                          getDeliveryStatus(
+                                            invoice,
+                                            "whatsapp",
+                                          );
+                                        const whatsappDeliveryStatus =
+                                          getWhatsappDeliveryStatus(invoice);
+                                        const whatsappError =
+                                          getWhatsappError(invoice);
+                                        const emailBadge =
+                                          getStatusBadge(emailStatus);
+                                        const waBadge =
+                                          getStatusBadge(whatsappStatus);
+                                        const deliveryBadge = getStatusBadge(
+                                          whatsappDeliveryStatus,
+                                        );
+
+                                        return (
+                                          <div
+                                            key={`${invoiceNumber}-${invoiceIndex}`}
+                                            className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                                          >
+                                            <div className="flex min-w-0 items-center gap-3">
+                                              <span className="truncate text-xs font-semibold text-slate-800">
+                                                {invoiceNumber}
+                                              </span>
+                                              <span className="shrink-0 text-xs font-medium text-slate-600">
+                                                {formatCurrency(invoice.total)}
+                                              </span>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                              <span
+                                                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${emailBadge.className}`}
+                                              >
+                                                Email: {emailBadge.label}
+                                              </span>
+                                              <span
+                                                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${waBadge.className}`}
+                                              >
+                                                WA: {waBadge.label}
+                                              </span>
+                                              <span
+                                                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${deliveryBadge.className}`}
+                                              >
+                                                Delivery: {deliveryBadge.label}
+                                              </span>
+                                              {invoice.pdfUrl && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handlePreview(
+                                                      invoice.pdfUrl,
+                                                      invoiceNumber,
+                                                    )
+                                                  }
+                                                  disabled={
+                                                    busyAction === previewAction
+                                                  }
+                                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-700 hover:border-cyan-200 hover:text-cyan-700 disabled:opacity-50"
+                                                >
+                                                  {busyAction ===
+                                                  previewAction ? (
+                                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                                  ) : (
+                                                    <Eye className="h-3 w-3" />
+                                                  )}
+                                                  Preview PDF
+                                                </button>
+                                              )}
+                                            </div>
+                                            {(whatsappError ||
+                                              isFailedStatus(whatsappStatus) ||
+                                              isFailedStatus(
+                                                whatsappDeliveryStatus,
+                                              )) && (
+                                              <p className="text-[10px] text-rose-700 sm:ml-auto">
+                                                WhatsApp detail:{" "}
+                                                {whatsappError ||
+                                                  "Delivery failed; no error details were provided."}
+                                              </p>
+                                            )}
+                                          </div>
+                                        );
+                                      },
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <PaginationBar
+                  currentPage={safeClientPage}
+                  totalPages={totalClientPages}
+                  totalItems={filteredClients.length}
+                  pageSize={clientPageSize}
+                  onPageChange={setClientPage}
+                  onPageSizeChange={(size) => {
+                    setClientPageSize(size);
+                    setClientPage(1);
                   }}
-                  className="hidden"
+                  itemLabel="clients"
                 />
-                <button
-                  type="button"
-                  onClick={() => importInputRef.current?.click()}
-                  disabled={busyAction === "import"}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-                >
-                  {busyAction === "import" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Upload className="h-4 w-4" />
-                  )}
-                  {busyAction === "import" ? "Importing invoices…" : "Choose Excel to import"}
-                </button>
-                {importFile && (
-                  <p className="truncate text-[10px] text-slate-500" title={importFile.name}>
-                    Selected: {importFile.name}
-                  </p>
-                )}
-                {busyAction === "import" && (
-                  <div className="space-y-1">
-                    <div
-                      role="progressbar"
-                      aria-label="Excel upload progress"
-                      aria-valuemin="0"
-                      aria-valuemax="100"
-                      aria-valuenow={uploadProgress}
-                      className="h-1.5 overflow-hidden rounded-full bg-slate-200"
-                    >
-                      <div
-                        className="h-full rounded-full bg-emerald-500 transition-[width]"
-                        style={{ width: `${uploadProgress}%` }}
-                      />
-                    </div>
-                    <p className="text-right text-[10px] text-slate-500">
-                      {uploadProgress === 100
-                        ? "Processing imported invoices…"
-                        : `Uploading ${uploadProgress}%`}
-                    </p>
-                  </div>
-                )}
-                {importSummary && (
-                  <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-2 text-[10px] text-emerald-800">
-                    <p className="font-semibold">
-                      Imported: {importSummary.count} · Skipped: {importSummary.skippedCount}
-                    </p>
-                    {importSummary.skippedRowDetails.length > 0 && (
-                      <ul className="mt-1 list-inside list-disc space-y-0.5">
-                        {importSummary.skippedRowDetails.slice(0, 5).map((row, index) => (
-                          <li key={`${getSkippedRowLabel(row, index)}-${index}`}>
-                            {getSkippedRowLabel(row, index)}
-                          </li>
-                        ))}
-                        {importSummary.skippedRowDetails.length > 5 && (
-                          <li>And {importSummary.skippedRowDetails.length - 5} more skipped rows</li>
-                        )}
-                      </ul>
-                    )}
-                    {importSummary.skippedCount > 0 &&
-                      importSummary.skippedRowDetails.length === 0 && (
-                        <p className="mt-1">
-                          Skipped row details were not returned by the API.
-                        </p>
-                      )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Invoices in account
-                </p>
-                <p className="mt-1 text-2xl font-extrabold text-slate-900">
-                  {loading ? "—" : invoices.length}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Total value: {formatCurrency(totalValue)}
-                </p>
-              </div>
-              <div className="flex flex-col gap-2">
-                <input
-                  ref={logoInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  onChange={handleLogoUpload}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => logoInputRef.current?.click()}
-                  disabled={busyAction === "logo"}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  {busyAction === "logo" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ImagePlus className="h-4 w-4" />
-                  )}
-                  Upload logo
-                </button>
-                {busyAction === "logo" && (
-                  <div className="space-y-1">
-                    <div
-                      role="progressbar"
-                      aria-label="Logo upload progress"
-                      aria-valuemin="0"
-                      aria-valuemax="100"
-                      aria-valuenow={uploadProgress}
-                      className="h-1.5 overflow-hidden rounded-full bg-slate-200"
-                    >
-                      <div
-                        className="h-full rounded-full bg-emerald-500 transition-[width]"
-                        style={{ width: `${uploadProgress}%` }}
-                      />
-                    </div>
-                    <p className="text-right text-[10px] text-slate-500">
-                      Uploading {uploadProgress}%
-                    </p>
-                  </div>
-                )}
-                <span className="text-center text-[10px] text-slate-400">
-                  PNG or JPEG
-                </span>
-              </div>
-            </div>
-          </section>
-
-          <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
-            <div className="flex flex-col gap-1 border-b border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">Invoices</h2>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  PDF invoice server par banti hai. Download icon se PDF lein; email icon se client ke email par bhejein; WhatsApp icon se approved document template chunein aur client ke phone par bhejein. SMTP/Meta settings configured honi chahiye.
-                </p>
-              </div>
-              <span className="text-[11px] font-medium text-slate-500">
-                {invoices.length} {invoices.length === 1 ? "invoice" : "invoices"}
-              </span>
-            </div>
-
-            {loadError && (
-              <div role="alert" className="m-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-                {loadError}
-                <button type="button" onClick={loadInvoices} className="ml-2 font-bold underline">
-                  Retry
-                </button>
               </div>
             )}
-
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] text-left">
-                <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-5 py-3 font-bold">Invoice</th>
-                    <th className="px-5 py-3 font-bold">Client</th>
-                    <th className="px-5 py-3 font-bold">Date</th>
-                    <th className="px-5 py-3 font-bold">Due date</th>
-                    <th className="px-5 py-3 text-right font-bold">Total</th>
-                    <th className="px-5 py-3 text-right font-bold">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loading ? (
-                    <tr>
-                      <td colSpan="6" className="px-5 py-12 text-center text-xs text-slate-500">
-                        <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-cyan-600" />
-                        Loading invoices…
-                      </td>
-                    </tr>
-                  ) : !loadError && invoices.length === 0 ? (
-                    <tr>
-                      <td colSpan="6" className="px-5 py-12 text-center">
-                        <FileText className="mx-auto mb-2 h-6 w-6 text-slate-300" />
-                        <p className="text-xs font-semibold text-slate-600">No invoices yet</p>
-                        <p className="mt-1 text-[11px] text-slate-400">
-                          Import your Excel workbook to create invoices.
-                        </p>
-                      </td>
-                    </tr>
-                  ) : (
-                    invoices.map((invoice, index) => {
-                      const id = getInvoiceId(invoice) || `${getInvoiceNumber(invoice)}-${index}`;
-                      const emailing = busyAction === `email-${getInvoiceId(invoice)}`;
-                      const downloading = busyAction === `download-${getInvoiceId(invoice)}`;
-                      return (
-                        <tr key={id} className="text-xs hover:bg-slate-50/70">
-                          <td className="px-5 py-4 font-bold text-slate-900">
-                            {getInvoiceNumber(invoice)}
-                          </td>
-                          <td className="px-5 py-4">
-                            <p className="font-semibold text-slate-800">{getClientName(invoice)}</p>
-                            <p className="mt-0.5 text-[10px] text-slate-500">
-                              {invoice.email || invoice.client?.email || invoice.phone || invoice.client?.phone || ""}
-                            </p>
-                          </td>
-                          <td className="px-5 py-4 text-slate-600">
-                            {formatDate(invoice.date || invoice.invoiceDate)}
-                          </td>
-                          <td className="px-5 py-4 text-slate-600">
-                            {formatDate(invoice.dueDate || invoice.due_date)}
-                          </td>
-                          <td className="px-5 py-4 text-right font-bold text-slate-900">
-                            {formatCurrency(getAmount(invoice))}
-                          </td>
-                          <td className="px-5 py-4">
-                            <div className="flex justify-end gap-1.5">
-                              <button
-                                type="button"
-                                title="Download invoice PDF"
-                                aria-label={`Download invoice ${getInvoiceNumber(invoice)}`}
-                                disabled={downloading || loading}
-                                onClick={() => handleDownload(invoice)}
-                                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-700 disabled:opacity-50"
-                              >
-                                {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-                              </button>
-                              <button
-                                type="button"
-                                title="Email invoice PDF"
-                                aria-label={`Email invoice ${getInvoiceNumber(invoice)}`}
-                                disabled={emailing || loading}
-                                onClick={() => handleEmail(invoice)}
-                                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50"
-                              >
-                                {emailing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
-                              </button>
-                              <button
-                                type="button"
-                                title="Send invoice on WhatsApp"
-                                aria-label={`Send invoice ${getInvoiceNumber(invoice)} on WhatsApp`}
-                                disabled={loading}
-                                onClick={() => openWhatsappDialog(invoice)}
-                                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-50"
-                              >
-                                <MessageCircle className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
           </section>
         </div>
       </main>
@@ -1472,9 +2515,12 @@ export default function Invoices() {
           >
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-900">Create invoice</h2>
+                <h2 className="text-base font-bold text-slate-900">
+                  Create invoice
+                </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Fill in the client and line items. The preview is formatted to fit on one A4 page.
+                  Fill in the client and line items. The preview is formatted to
+                  fit on one A4 page.
                 </p>
               </div>
               <button
@@ -1499,13 +2545,18 @@ export default function Invoices() {
                     ["dueDate", "Due date (optional)", "date"],
                     ["billingMonth", "Billing month", "month"],
                   ].map(([field, label, type]) => (
-                    <label key={field} className="space-y-1 text-[11px] font-semibold text-slate-600">
+                    <label
+                      key={field}
+                      className="space-y-1 text-[11px] font-semibold text-slate-600"
+                    >
                       {label}
                       <input
                         type={type}
                         value={invoiceDraft[field]}
                         required={field !== "dueDate"}
-                        onChange={(event) => updateInvoiceDraft(field, event.target.value)}
+                        onChange={(event) =>
+                          updateInvoiceDraft(field, event.target.value)
+                        }
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                       />
                     </label>
@@ -1524,13 +2575,18 @@ export default function Invoices() {
                     ["clientPhone", "Client phone", "tel"],
                     ["placeOfSupply", "Place of supply", "text"],
                   ].map(([field, label, type]) => (
-                    <label key={field} className="space-y-1 text-[11px] font-semibold text-slate-600">
+                    <label
+                      key={field}
+                      className="space-y-1 text-[11px] font-semibold text-slate-600"
+                    >
                       {label}
                       <input
                         type={type}
                         value={invoiceDraft[field]}
                         required={field === "clientName"}
-                        onChange={(event) => updateInvoiceDraft(field, event.target.value)}
+                        onChange={(event) =>
+                          updateInvoiceDraft(field, event.target.value)
+                        }
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                       />
                     </label>
@@ -1541,7 +2597,9 @@ export default function Invoices() {
                       rows="2"
                       maxLength="240"
                       value={invoiceDraft.clientAddress}
-                      onChange={(event) => updateInvoiceDraft("clientAddress", event.target.value)}
+                      onChange={(event) =>
+                        updateInvoiceDraft("clientAddress", event.target.value)
+                      }
                       className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                     />
                   </label>
@@ -1561,7 +2619,13 @@ export default function Invoices() {
                         ...current,
                         items: [
                           ...current.items,
-                          { description: "", hsnSac: "", quantity: 1, unitPrice: 0, taxRate: 0 },
+                          {
+                            description: "",
+                            hsnSac: "",
+                            quantity: 1,
+                            unitPrice: 0,
+                            taxRate: 0,
+                          },
                         ],
                       }))
                     }
@@ -1574,7 +2638,10 @@ export default function Invoices() {
 
                 <div className="space-y-3">
                   {invoiceDraft.items.map((item, index) => (
-                    <div key={index} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                    <div
+                      key={index}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3"
+                    >
                       <div className="mb-2 flex items-center justify-between">
                         <span className="text-[10px] font-bold text-slate-500">
                           Item {index + 1}
@@ -1586,7 +2653,9 @@ export default function Invoices() {
                           onClick={() =>
                             setInvoiceDraft((current) => ({
                               ...current,
-                              items: current.items.filter((_, itemIndex) => itemIndex !== index),
+                              items: current.items.filter(
+                                (_, itemIndex) => itemIndex !== index,
+                              ),
                             }))
                           }
                           className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
@@ -1602,7 +2671,13 @@ export default function Invoices() {
                             maxLength="90"
                             required
                             value={item.description}
-                            onChange={(event) => updateInvoiceDraftItem(index, "description", event.target.value)}
+                            onChange={(event) =>
+                              updateInvoiceDraftItem(
+                                index,
+                                "description",
+                                event.target.value,
+                              )
+                            }
                             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                           />
                         </label>
@@ -1612,7 +2687,13 @@ export default function Invoices() {
                             type="text"
                             maxLength="20"
                             value={item.hsnSac}
-                            onChange={(event) => updateInvoiceDraftItem(index, "hsnSac", event.target.value)}
+                            onChange={(event) =>
+                              updateInvoiceDraftItem(
+                                index,
+                                "hsnSac",
+                                event.target.value,
+                              )
+                            }
                             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                           />
                         </label>
@@ -1621,7 +2702,10 @@ export default function Invoices() {
                           ["unitPrice", "Unit price (₹)", "0"],
                           ["taxRate", "Tax %", "0"],
                         ].map(([field, label, min]) => (
-                          <label key={field} className="space-y-1 text-[10px] font-semibold text-slate-600">
+                          <label
+                            key={field}
+                            className="space-y-1 text-[10px] font-semibold text-slate-600"
+                          >
                             {label}
                             <input
                               type="number"
@@ -1629,14 +2713,25 @@ export default function Invoices() {
                               step="any"
                               required
                               value={item[field]}
-                              onChange={(event) => updateInvoiceDraftItem(index, field, event.target.value)}
+                              onChange={(event) =>
+                                updateInvoiceDraftItem(
+                                  index,
+                                  field,
+                                  event.target.value,
+                                )
+                              }
                               className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                             />
                           </label>
                         ))}
                       </div>
                       <p className="mt-2 text-right text-[10px] text-slate-500">
-                        Line amount: {formatCurrency(draftTotals?.items[index]?.amount || 0)} · Tax: {formatCurrency(draftTotals?.items[index]?.taxAmount || 0)}
+                        Line amount:{" "}
+                        {formatCurrency(draftTotals?.items[index]?.amount || 0)}{" "}
+                        · Tax:{" "}
+                        {formatCurrency(
+                          draftTotals?.items[index]?.taxAmount || 0,
+                        )}
                       </p>
                     </div>
                   ))}
@@ -1644,13 +2739,24 @@ export default function Invoices() {
               </section>
 
               <div className="flex flex-wrap justify-end gap-x-5 gap-y-1 border-t border-slate-200 pt-3 text-xs">
-                <span>Subtotal: <strong>{formatCurrency(draftTotals?.subtotal || 0)}</strong></span>
-                <span>Tax: <strong>{formatCurrency(draftTotals?.taxTotal || 0)}</strong></span>
-                <span className="text-cyan-700">Total: <strong>{formatCurrency(draftTotals?.total || 0)}</strong></span>
+                <span>
+                  Subtotal:{" "}
+                  <strong>{formatCurrency(draftTotals?.subtotal || 0)}</strong>
+                </span>
+                <span>
+                  Tax:{" "}
+                  <strong>{formatCurrency(draftTotals?.taxTotal || 0)}</strong>
+                </span>
+                <span className="text-cyan-700">
+                  Total:{" "}
+                  <strong>{formatCurrency(draftTotals?.total || 0)}</strong>
+                </span>
               </div>
 
               <p className="rounded-lg bg-amber-50 px-3 py-2 text-[10px] leading-relaxed text-amber-800">
-                This creates a frontend-only invoice draft for print/save as PDF. Email and WhatsApp sending require a saved invoice ID from a backend create endpoint.
+                This creates a frontend-only invoice draft for print/save as
+                PDF. Email and WhatsApp sending require a saved invoice ID from
+                a backend create endpoint.
               </p>
             </div>
 
@@ -1688,7 +2794,8 @@ export default function Invoices() {
                   One-page invoice · {invoicePreview.invoiceNumber}
                 </p>
                 <p className="mt-0.5 text-[10px] text-slate-500">
-                  Print dialog mein “Save as PDF” choose karein. This draft is not stored on the server.
+                  Choose “Save as PDF” in the print dialog. This draft is not
+                  stored on the server.
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -1720,11 +2827,19 @@ export default function Invoices() {
                   />
                 </div>
                 <div className="invoice-paper-company">
-                  <strong>{invoicePreview.company.name || "Company name"}</strong>
+                  <strong>
+                    {invoicePreview.company.name || "Company name"}
+                  </strong>
                   {invoicePreview.company.address}
-                  {invoicePreview.company.email && <div>{invoicePreview.company.email}</div>}
-                  {invoicePreview.company.phone && <div>{invoicePreview.company.phone}</div>}
-                  {invoicePreview.company.gstin && <div>GSTIN: {invoicePreview.company.gstin}</div>}
+                  {invoicePreview.company.email && (
+                    <div>{invoicePreview.company.email}</div>
+                  )}
+                  {invoicePreview.company.phone && (
+                    <div>{invoicePreview.company.phone}</div>
+                  )}
+                  {invoicePreview.company.gstin && (
+                    <div>GSTIN: {invoicePreview.company.gstin}</div>
+                  )}
                 </div>
               </header>
 
@@ -1732,10 +2847,18 @@ export default function Invoices() {
                 <div className="invoice-paper-client">
                   <div className="invoice-paper-label">Bill to</div>
                   <strong>{invoicePreview.clientName}</strong>
-                  {invoicePreview.clientAddress && <div>{invoicePreview.clientAddress}</div>}
-                  {invoicePreview.clientEmail && <div>{invoicePreview.clientEmail}</div>}
-                  {invoicePreview.clientPhone && <div>{invoicePreview.clientPhone}</div>}
-                  {invoicePreview.placeOfSupply && <div>Place of supply: {invoicePreview.placeOfSupply}</div>}
+                  {invoicePreview.clientAddress && (
+                    <div>{invoicePreview.clientAddress}</div>
+                  )}
+                  {invoicePreview.clientEmail && (
+                    <div>{invoicePreview.clientEmail}</div>
+                  )}
+                  {invoicePreview.clientPhone && (
+                    <div>{invoicePreview.clientPhone}</div>
+                  )}
+                  {invoicePreview.placeOfSupply && (
+                    <div>Place of supply: {invoicePreview.placeOfSupply}</div>
+                  )}
                 </div>
                 <div className="invoice-paper-meta">
                   <div>
@@ -1752,7 +2875,9 @@ export default function Invoices() {
                   </div>
                   <div>
                     <div className="invoice-paper-label">Due date</div>
-                    {invoicePreview.dueDate ? formatDate(invoicePreview.dueDate) : "—"}
+                    {invoicePreview.dueDate
+                      ? formatDate(invoicePreview.dueDate)
+                      : "—"}
                   </div>
                 </div>
               </section>
@@ -1781,12 +2906,18 @@ export default function Invoices() {
                 <tbody>
                   {invoicePreview.items.map((item, index) => (
                     <tr key={`${item.description}-${index}`}>
-                      <td className="invoice-description">{item.description}</td>
+                      <td className="invoice-description">
+                        {item.description}
+                      </td>
                       <td>{item.hsnSac || "—"}</td>
                       <td className="invoice-number-cell">{item.quantity}</td>
-                      <td className="invoice-number-cell">{formatCurrency(item.unitPrice)}</td>
+                      <td className="invoice-number-cell">
+                        {formatCurrency(item.unitPrice)}
+                      </td>
                       <td className="invoice-number-cell">{item.taxRate}%</td>
-                      <td className="invoice-number-cell">{formatCurrency(item.amount)}</td>
+                      <td className="invoice-number-cell">
+                        {formatCurrency(item.amount)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1816,9 +2947,12 @@ export default function Invoices() {
               <footer className="invoice-paper-footer">
                 <div className="invoice-paper-company">
                   {invoicePreview.company.email}
-                  {invoicePreview.company.phone && ` · ${invoicePreview.company.phone}`}
+                  {invoicePreview.company.phone &&
+                    ` · ${invoicePreview.company.phone}`}
                 </div>
-                <div className="invoice-paper-signature">Authorized signatory</div>
+                <div className="invoice-paper-signature">
+                  Authorized signatory
+                </div>
               </footer>
             </article>
           </div>
@@ -1833,17 +2967,28 @@ export default function Invoices() {
           >
             <div className="mb-4 flex items-start justify-between">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">Company invoice profile</h2>
-                <p className="mt-1 text-xs text-slate-500">A default profile is created automatically on first use. These details appear on generated invoices and can be updated any time.</p>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Company invoice profile
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  A default profile is created automatically on first use. These
+                  details appear on generated invoices and can be updated any
+                  time.
+                </p>
               </div>
-              <button type="button" onClick={() => setProfileOpen(false)} aria-label="Close profile form" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+              <button
+                type="button"
+                onClick={() => setProfileOpen(false)}
+                aria-label="Close profile form"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {profileLoading && (
               <p className="mb-3 flex items-center gap-2 text-xs text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Loading saved company details…
+                Loading saved company details...
               </p>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -1853,13 +2998,21 @@ export default function Invoices() {
                 ["phone", "Phone", "tel"],
                 ["gstin", "GSTIN", "text"],
               ].map(([key, label, type]) => (
-                <label key={key} className="space-y-1 text-[11px] font-semibold text-slate-600">
+                <label
+                  key={key}
+                  className="space-y-1 text-[11px] font-semibold text-slate-600"
+                >
                   {label}
                   <input
                     type={type}
                     value={profile[key]}
                     disabled={profileLoading}
-                    onChange={(event) => setProfile((current) => ({ ...current, [key]: event.target.value }))}
+                    onChange={(event) =>
+                      setProfile((current) => ({
+                        ...current,
+                        [key]: event.target.value,
+                      }))
+                    }
                     className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                   />
                 </label>
@@ -1870,17 +3023,32 @@ export default function Invoices() {
                   rows="3"
                   value={profile.address}
                   disabled={profileLoading}
-                  onChange={(event) => setProfile((current) => ({ ...current, address: event.target.value }))}
+                  onChange={(event) =>
+                    setProfile((current) => ({
+                      ...current,
+                      address: event.target.value,
+                    }))
+                  }
                   className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                 />
               </label>
             </div>
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setProfileOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+              <button
+                type="button"
+                onClick={() => setProfileOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
                 Cancel
               </button>
-              <button type="submit" disabled={profileLoading || busyAction === "profile"} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60">
-                {busyAction === "profile" && <Loader2 className="h-4 w-4 animate-spin" />}
+              <button
+                type="submit"
+                disabled={profileLoading || busyAction === "profile"}
+                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+              >
+                {busyAction === "profile" && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
                 Save profile
               </button>
             </div>
@@ -1901,11 +3069,16 @@ export default function Invoices() {
                 <RotateCcw className="h-4 w-4" />
               </div>
               <div>
-                <h2 id="invoice-reset-title" className="text-sm font-bold text-slate-900">
+                <h2
+                  id="invoice-reset-title"
+                  className="text-sm font-bold text-slate-900"
+                >
                   Reset invoice panel?
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  This clears filters, client selections, upload results, notices, and open panels. Saved invoices, company profile, and logo will not be deleted.
+                  This clears filters, client selections, upload results,
+                  notices, and open panels. Saved invoices, company profile, and
+                  logo will not be deleted.
                 </p>
               </div>
             </div>
@@ -1933,24 +3106,42 @@ export default function Invoices() {
 
       {whatsappInvoices.length > 0 && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4">
-          <form onSubmit={handleWhatsappSend} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+          <form
+            onSubmit={handleWhatsappSend}
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
+          >
             <div className="mb-4 flex items-start justify-between">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">Send invoice{whatsappInvoices.length === 1 ? "" : "s"} on WhatsApp</h2>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Send invoice{whatsappInvoices.length === 1 ? "" : "s"} on
+                  WhatsApp
+                </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   {whatsappInvoices.length === 1
                     ? `Invoice ${getInvoiceNumber(whatsappInvoices[0])} will be sent as a PDF document.`
                     : `${whatsappInvoices.length} selected invoices will be sent as PDF documents.`}
                 </p>
               </div>
-              <button type="button" onClick={() => setWhatsappInvoices([])} aria-label="Close WhatsApp dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+              <button
+                type="button"
+                onClick={() => setWhatsappInvoices([])}
+                aria-label="Close WhatsApp dialog"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {templateError ? (
-              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{templateError}</p>
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+              >
+                {templateError}
+              </p>
             ) : documentTemplates.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Loading approved document templates…</p>
+              <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
+                Loading approved document templates...
+              </p>
             ) : (
               <label className="block space-y-1.5 text-[11px] font-semibold text-slate-600">
                 Approved document-header template
@@ -1962,22 +3153,40 @@ export default function Invoices() {
                 >
                   {documentTemplates.map((template, index) => {
                     const name = getTemplateName(template);
-                    return <option key={template.id || name || index} value={name}>{name}</option>;
+                    return (
+                      <option key={template.id || name || index} value={name}>
+                        {name}
+                      </option>
+                    );
                   })}
                 </select>
               </label>
             )}
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setWhatsappInvoices([])} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+              <button
+                type="button"
+                onClick={() => setWhatsappInvoices([])}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={!selectedTemplate || Boolean(templateError) || busyAction === "bulk-whatsapp"}
+                disabled={
+                  !selectedTemplate ||
+                  Boolean(templateError) ||
+                  busyAction === "bulk-whatsapp"
+                }
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                {busyAction === "bulk-whatsapp" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
-                {busyAction === "bulk-whatsapp" ? "Sending invoices…" : `Send ${whatsappInvoices.length} invoice${whatsappInvoices.length === 1 ? "" : "s"}`}
+                {busyAction === "bulk-whatsapp" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <MessageCircle className="h-4 w-4" />
+                )}
+                {busyAction === "bulk-whatsapp"
+                  ? "Sending invoices..."
+                  : `Send ${whatsappInvoices.length} invoice${whatsappInvoices.length === 1 ? "" : "s"}`}
               </button>
             </div>
           </form>
