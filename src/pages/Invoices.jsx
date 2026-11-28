@@ -73,6 +73,42 @@ const getStatusClass = (status) => {
   if (normalized === "failed") return "bg-rose-50 text-rose-700";
   return "bg-slate-100 text-slate-600";
 };
+const getDeliveryStatus = (invoice, channel) =>
+  invoice?.[`${channel}Status`] ||
+  invoice?.[`${channel}DeliveryStatus`] ||
+  invoice?.[channel]?.status ||
+  "Not sent";
+const getWhatsappError = (invoice) => {
+  const candidates = [
+    invoice?.whatsappError,
+    invoice?.whatsappDeliveryError,
+    invoice?.whatsappErrorMessage,
+    invoice?.whatsappFailureReason,
+    invoice?.whatsappStatusDescription,
+    invoice?.whatsapp?.error,
+    invoice?.whatsapp?.errorMessage,
+    invoice?.whatsapp?.details,
+    invoice?.whatsappDelivery?.error,
+    invoice?.whatsappDelivery?.errorMessage,
+    invoice?.whatsappResponse?.error,
+    invoice?.delivery?.whatsapp?.error,
+  ];
+  const error = candidates.find(Boolean);
+  if (Array.isArray(error)) {
+    return error
+      .map((item) => item?.message || item?.title || String(item))
+      .filter(Boolean)
+      .join("; ");
+  }
+  if (typeof error === "string") return error;
+  return (
+    error?.message ||
+    error?.title ||
+    error?.error_data?.details ||
+    error?.error?.message ||
+    ""
+  );
+};
 
 export default function Invoices() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -81,6 +117,7 @@ export default function Invoices() {
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState(null);
   const [busyAction, setBusyAction] = useState("");
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [importFile, setImportFile] = useState(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profile, setProfile] = useState({
@@ -219,13 +256,15 @@ export default function Invoices() {
       return;
     }
     setImportFile(file);
+    setUploadProgress(0);
     await runAction(
       "import",
       async () => {
-        const result = await importInvoices(file);
+        const result = await importInvoices(file, setUploadProgress);
         if (result?.success === false) {
           throw new Error(result.message || "Invoice spreadsheet import failed.");
         }
+        setUploadProgress(100);
         const importedInvoices = getInvoiceRows(result) || [];
         const refreshedInvoices = await loadInvoices();
         await loadDashboard();
@@ -268,9 +307,14 @@ export default function Invoices() {
       setNotice({ type: "error", text: "Logo must be a PNG or JPEG image." });
       return;
     }
+    setUploadProgress(0);
     await runAction(
       "logo",
-      () => uploadInvoiceLogo(file),
+      async () => {
+        const response = await uploadInvoiceLogo(file, setUploadProgress);
+        setUploadProgress(100);
+        return response;
+      },
       "Company logo uploaded.",
     );
   };
@@ -327,11 +371,12 @@ export default function Invoices() {
       setNotice({ type: "error", text: "This invoice has no email ID." });
       return;
     }
-    await runAction(
+    const sent = await runAction(
       `email-${id}`,
       () => emailInvoicePdf(id),
       `Invoice emailed to ${invoice.email || invoice.client?.email || "the client"}.`,
     );
+    if (sent) await Promise.all([loadInvoices(), loadDashboard()]);
   };
 
   const openWhatsappDialog = async (invoice) => {
@@ -368,7 +413,10 @@ export default function Invoices() {
       () => sendInvoiceWhatsapp(id, selectedTemplate),
       "Invoice sent on WhatsApp.",
     );
-    if (succeeded) setWhatsappInvoice(null);
+    if (succeeded) {
+      setWhatsappInvoice(null);
+      await Promise.all([loadInvoices(), loadDashboard()]);
+    }
   };
 
   const documentTemplates = templates.filter((template) =>
@@ -648,6 +696,9 @@ export default function Invoices() {
                                 {entry.invoices.map((invoice, invoiceIndex) => {
                                   const invoiceNumber = invoice.invoiceNumber || `Invoice ${invoiceIndex + 1}`;
                                   const previewAction = `preview-${invoiceNumber}`;
+                                  const emailStatus = getDeliveryStatus(invoice, "email");
+                                  const whatsappStatus = getDeliveryStatus(invoice, "whatsapp");
+                                  const whatsappError = getWhatsappError(invoice);
                                   return (
                                     <div key={`${invoiceNumber}-${invoiceIndex}`} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                                       <div className="flex min-w-0 items-center gap-3">
@@ -655,11 +706,11 @@ export default function Invoices() {
                                         <span className="shrink-0 text-[11px] text-slate-600">{formatCurrency(invoice.total)}</span>
                                       </div>
                                       <div className="flex flex-wrap items-center gap-2">
-                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(invoice.emailStatus)}`}>
-                                          Email: {invoice.emailStatus || "Not sent"}
+                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(emailStatus)}`}>
+                                          Email: {emailStatus}
                                         </span>
-                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(invoice.whatsappStatus)}`}>
-                                          WhatsApp: {invoice.whatsappStatus || "Not sent"}
+                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(whatsappStatus)}`}>
+                                          WhatsApp: {whatsappStatus}
                                         </span>
                                         {invoice.pdfUrl && (
                                           <button
@@ -677,6 +728,12 @@ export default function Invoices() {
                                           </button>
                                         )}
                                       </div>
+                                      {(whatsappError ||
+                                        String(whatsappStatus).toLowerCase() === "failed") && (
+                                        <p className="text-[10px] text-rose-700 sm:ml-auto">
+                                          WhatsApp detail: {whatsappError || "Delivery failed; no error details were provided."}
+                                        </p>
+                                      )}
                                     </div>
                                   );
                                 })}
@@ -700,7 +757,7 @@ export default function Invoices() {
                   Import Excel invoices
                 </div>
                 <p className="text-[11px] leading-relaxed text-slate-500">
-                  Choose an .xlsx workbook to import it immediately. Same invoice-number rows are grouped; set company details and logo for the generated PDF.
+                  Choose an .xlsx workbook to import it immediately. Same invoice-number rows are grouped. The backend creates a default company profile on first use; add your details and logo any time.
                 </p>
               </div>
               <div className="flex min-w-0 flex-col gap-2 sm:w-72">
@@ -732,6 +789,28 @@ export default function Invoices() {
                   <p className="truncate text-[10px] text-slate-500" title={importFile.name}>
                     Selected: {importFile.name}
                   </p>
+                )}
+                {busyAction === "import" && (
+                  <div className="space-y-1">
+                    <div
+                      role="progressbar"
+                      aria-label="Excel upload progress"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-valuenow={uploadProgress}
+                      className="h-1.5 overflow-hidden rounded-full bg-slate-200"
+                    >
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-[width]"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                    <p className="text-right text-[10px] text-slate-500">
+                      {uploadProgress === 100
+                        ? "Processing imported invoices…"
+                        : `Uploading ${uploadProgress}%`}
+                    </p>
+                  </div>
                 )}
               </div>
             </div>
@@ -769,6 +848,26 @@ export default function Invoices() {
                   )}
                   Upload logo
                 </button>
+                {busyAction === "logo" && (
+                  <div className="space-y-1">
+                    <div
+                      role="progressbar"
+                      aria-label="Logo upload progress"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-valuenow={uploadProgress}
+                      className="h-1.5 overflow-hidden rounded-full bg-slate-200"
+                    >
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-[width]"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                    <p className="text-right text-[10px] text-slate-500">
+                      Uploading {uploadProgress}%
+                    </p>
+                  </div>
+                )}
                 <span className="text-center text-[10px] text-slate-400">
                   PNG or JPEG
                 </span>
@@ -907,7 +1006,7 @@ export default function Invoices() {
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Company invoice profile</h2>
-                <p className="mt-1 text-xs text-slate-500">These details appear on generated invoices.</p>
+                <p className="mt-1 text-xs text-slate-500">A default profile is created automatically on first use. These details appear on generated invoices and can be updated any time.</p>
               </div>
               <button type="button" onClick={() => setProfileOpen(false)} aria-label="Close profile form" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
                 <X className="h-4 w-4" />

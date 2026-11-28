@@ -2,6 +2,9 @@ import api from "../api/axios";
 import { backendBaseUrl } from "../api/axios";
 
 const getPayloadData = (response) => response?.data ?? response;
+const getUploadProgressHandler = (onProgress) => (event) => {
+  if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
+};
 
 export const getInvoiceRows = (payload) => {
   if (Array.isArray(payload)) return payload;
@@ -57,19 +60,21 @@ export const fetchInvoicePdfPreview = (pdfUrl) => {
 export const updateInvoiceProfile = (profile) =>
   api.put("/invoices/profile", profile);
 
-export const uploadInvoiceLogo = (file) => {
+export const uploadInvoiceLogo = (file, onProgress) => {
   const formData = new FormData();
   formData.append("logo", file);
   return api.post("/invoices/profile/logo", formData, {
     headers: { "Content-Type": "multipart/form-data" },
+    onUploadProgress: getUploadProgressHandler(onProgress),
   });
 };
 
-export const importInvoices = (file) => {
+export const importInvoices = (file, onProgress) => {
   const formData = new FormData();
   formData.append("file", file);
   return api.post("/invoices/import", formData, {
     headers: { "Content-Type": "multipart/form-data" },
+    onUploadProgress: getUploadProgressHandler(onProgress),
   });
 };
 
