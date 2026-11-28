@@ -22,16 +22,16 @@ export const fetchWhatsappReplies = async () => {
   const response = await api.get("/whatsapp/replies");
   const payload = response?.data ?? response;
 
+  if (payload?.success === false) {
+    throw new Error(payload.message || "Failed to fetch WhatsApp replies");
+  }
+
   if (Array.isArray(payload)) {
     return payload;
   }
 
   if (Array.isArray(payload?.data)) {
     return payload.data;
-  }
-
-  if (payload?.success === false) {
-    throw new Error(payload.message || "Failed to fetch WhatsApp replies");
   }
 
   throw new Error("Unexpected WhatsApp replies response");

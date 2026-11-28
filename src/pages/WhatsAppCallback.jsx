@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Send,
   Phone,
@@ -7,9 +7,12 @@ import {
   Menu,
   X,
   RefreshCw,
+  MapPin,
+  FileText,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import { fetchWhatsappReplies } from "../../services/whatsapp.service";
+import { backendBaseUrl } from "../../api/axios";
 
 const READ_REPLIES_STORAGE_KEY = "whatsapp-replies-read-v1";
 
@@ -44,8 +47,202 @@ const getReplyText = (item) => {
   return text?.replace(/^REPLIED:\s*/i, "").trim() || "Message received";
 };
 
+const getMediaUrl = (media) => {
+  if (typeof media?.url !== "string" || !media.url.trim()) return "";
+  if (/^https?:\/\//i.test(media.url)) return media.url;
+  return `${backendBaseUrl.replace(/\/$/, "")}/${media.url.replace(/^\//, "")}`;
+};
+
+const getCoordinates = (location) => {
+  const latitude =
+    location?.latitude ??
+    location?.lat ??
+    location?.coordinates?.latitude ??
+    location?.coordinates?.lat;
+  const longitude =
+    location?.longitude ??
+    location?.lng ??
+    location?.coordinates?.longitude ??
+    location?.coordinates?.lng;
+  if (latitude == null || longitude == null) return null;
+  return { latitude, longitude };
+};
+
+const getContactLabel = (contact) => {
+  const name =
+    contact?.name?.formatted_name ||
+    contact?.name?.first_name ||
+    contact?.name ||
+    contact?.formatted_name;
+  const phone = Array.isArray(contact?.phones)
+    ? contact.phones
+        .map((entry) => entry?.phone || entry?.wa_id || entry?.number)
+        .filter(Boolean)
+        .join(", ")
+    : contact?.phone || contact?.phoneNumber || contact?.wa_id;
+  const email = Array.isArray(contact?.emails)
+    ? contact.emails.map((entry) => entry?.email).filter(Boolean).join(", ")
+    : contact?.email;
+  return [typeof name === "string" ? name : "", phone, email]
+    .filter(Boolean)
+    .join(" · ");
+};
+
+const renderReplyDetails = (message) => {
+  const type = String(message.messageType || "text").toLowerCase();
+  const media = message.media;
+  const mediaUrl = getMediaUrl(media);
+  const location = message.location;
+  const coordinates = getCoordinates(location);
+  const contacts = Array.isArray(message.contacts)
+    ? message.contacts
+    : message.contacts
+      ? [message.contacts]
+      : [];
+  const context = message.context;
+  const contextTextCandidates = [
+    typeof context === "string" ? context : null,
+    context?.message?.text?.body,
+    context?.message?.text,
+    context?.message?.body,
+    context?.body,
+    context?.text,
+  ];
+  const contextText = contextTextCandidates.find(
+    (value) => typeof value === "string" && value.trim(),
+  );
+  const reaction = message.reaction;
+  const details = [];
+
+  if (type === "image" || type === "sticker") {
+    details.push(
+      mediaUrl ? (
+        <img
+          key="media"
+          src={mediaUrl}
+          alt={media?.name || (type === "sticker" ? "WhatsApp sticker" : "WhatsApp image")}
+          className="mt-2 max-h-64 max-w-full rounded-lg object-contain"
+          loading="lazy"
+        />
+      ) : (
+        <p key="media" className="mt-2 text-slate-500">Image preview unavailable</p>
+      ),
+    );
+  } else if (type === "video") {
+    details.push(
+      mediaUrl ? (
+        <video
+          key="media"
+          src={mediaUrl}
+          controls
+          preload="metadata"
+          className="mt-2 max-h-64 max-w-full rounded-lg"
+        />
+      ) : (
+        <p key="media" className="mt-2 text-slate-500">Video unavailable</p>
+      ),
+    );
+  } else if (type === "audio") {
+    details.push(
+      mediaUrl ? (
+        <audio key="media" src={mediaUrl} controls className="mt-2 max-w-full" />
+      ) : (
+        <p key="media" className="mt-2 text-slate-500">Audio unavailable</p>
+      ),
+    );
+  } else if (type === "document") {
+    details.push(
+      mediaUrl ? (
+        <a
+          key="media"
+          href={mediaUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2 inline-flex items-center gap-2 text-cyan-700 underline"
+        >
+          <FileText className="h-4 w-4" />
+          {media?.name || media?.filename || "Open or download document"}
+        </a>
+      ) : (
+        <p key="media" className="mt-2 text-slate-500">Document unavailable</p>
+      ),
+    );
+  }
+
+  if (type === "location" || location) {
+    const place = location?.address || location?.name;
+    const mapUrl = coordinates
+      ? `https://www.google.com/maps?q=${encodeURIComponent(`${coordinates.latitude},${coordinates.longitude}`)}`
+      : "";
+    details.push(
+      <div key="location" className="mt-2 space-y-1">
+        {place && <p>{place}</p>}
+        {coordinates && (
+          <p>
+            {coordinates.latitude}, {coordinates.longitude}{" "}
+            <a
+              href={mapUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-cyan-700 underline"
+            >
+              <MapPin className="h-3 w-3" />
+              View map
+            </a>
+          </p>
+        )}
+      </div>,
+    );
+  }
+
+  if (type === "contacts" || contacts.length > 0) {
+    const contactLines = contacts.map(getContactLabel).filter(Boolean);
+    if (contactLines.length) {
+      details.push(
+        <ul key="contacts" className="mt-2 space-y-1">
+          {contactLines.map((contact, index) => <li key={`${contact}-${index}`}>{contact}</li>)}
+        </ul>,
+      );
+    }
+  }
+
+  if (type === "reaction" || reaction) {
+    const emoji = reaction?.emoji || reaction?.reaction || reaction;
+    const messageId =
+      reaction?.messageId || reaction?.message_id || reaction?.id;
+    details.push(
+      <p key="reaction" className="mt-2">
+        Reaction: {typeof emoji === "string" ? emoji : "—"}
+        {messageId && <span className="ml-2 text-slate-500">on message {messageId}</span>}
+      </p>,
+    );
+  }
+
+  if (context) {
+    const contextId = context?.messageId || context?.message_id || context?.id;
+    if (contextText || contextId) {
+      details.push(
+        <p key="context" className="mt-2 border-l-2 border-slate-300 pl-2 text-slate-500">
+          Replying to{contextId ? ` message ${contextId}` : ""}
+          {contextText ? `: ${contextText}` : ""}
+        </p>,
+      );
+    }
+  }
+
+  return details;
+};
+
 const getMessageDate = (item) => {
-  const date = new Date(item.createdAt || item.updatedAt || Date.now());
+  const timestamp = item.messageTimestamp || item.createdAt || item.updatedAt;
+  const normalizedTimestamp =
+    typeof timestamp === "number" ||
+    (typeof timestamp === "string" && /^\d+$/.test(timestamp))
+      ? Number(timestamp) < 1e12
+        ? Number(timestamp) * 1000
+        : Number(timestamp)
+      : timestamp;
+  const date = new Date(normalizedTimestamp || Date.now());
   return Number.isNaN(date.getTime()) ? new Date() : date;
 };
 
@@ -122,6 +319,7 @@ export default function WhatsAppCallback() {
         const conversations = new Map();
 
         data.forEach((item, idx) => {
+          if (!item || typeof item !== "object") return;
           const phone = String(item.phone || "");
           const id =
             phone || item._id || item.messageId || `reply-${idx}`;
@@ -143,6 +341,12 @@ export default function WhatsAppCallback() {
                 ? "operator"
                 : "user",
             text: getReplyText(item),
+            messageType: item.messageType,
+            media: item.media || null,
+            location: item.location || null,
+            reaction: item.reaction || null,
+            contacts: item.contacts || null,
+            context: item.context || null,
             time: formatTime(date),
             timestamp: date.getTime(),
           });
@@ -333,7 +537,10 @@ export default function WhatsAppCallback() {
             </div>
 
             {loadError && (
-              <div className="px-3 py-2 text-xs text-red-700 bg-red-50 border-b border-red-100">
+              <div
+                role="alert"
+                className="px-3 py-2 text-xs text-red-700 bg-red-50 border-b border-red-100"
+              >
                 {loadError}
               </div>
             )}
@@ -342,6 +549,10 @@ export default function WhatsAppCallback() {
               {loading ? (
                 <div className="p-4 text-center text-xs text-slate-400">
                   Loading replies...
+                </div>
+              ) : loadError && chats.length === 0 ? (
+                <div className="p-4 text-center text-xs text-red-600">
+                  Unable to load replies. Use Refresh to try again.
                 </div>
               ) : filteredChats.length === 0 ? (
                 <div className="p-4 text-center text-xs text-slate-400">
@@ -448,7 +659,8 @@ export default function WhatsAppCallback() {
                             : "bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs"
                         }`}
                       >
-                        <p>{msg.text}</p>
+                        {msg.text && <p>{msg.text}</p>}
+                        {renderReplyDetails(msg)}
                       </div>
                       <div className="flex items-center gap-1 mt-1">
                         <span className="text-[10px] text-slate-400 font-mono">

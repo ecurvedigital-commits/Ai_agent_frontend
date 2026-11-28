@@ -1,7 +1,9 @@
 import axios from "axios";
 
+export const backendBaseUrl = "https://ai-agent-backend-wq3l.onrender.com";
+
 const api = axios.create({
-  baseURL: "https://ai-agent-backend-wq3l.onrender.com/api",
+  baseURL: `${backendBaseUrl}/api`,
   timeout: 300000,
   headers: {
     "Content-Type": "application/json",
