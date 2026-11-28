@@ -11,12 +11,16 @@ import {
   Mail,
   Menu,
   MessageCircle,
+  Plus,
   RefreshCw,
+  RotateCcw,
   Settings2,
   Upload,
   X,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
+import ecurveLogo from "../assets/logo.png";
+import "../invoice-print.css";
 import {
   downloadInvoicePdf,
   emailInvoicePdf,
@@ -137,6 +141,72 @@ const getSkippedRowLabel = (row, index) => {
     row?.reason || row?.message || row?.error || "Missing mobile number";
   return `${rowNumber != null ? `Row ${rowNumber}: ` : `Skipped row ${index + 1}: `}${reason}`;
 };
+const toDateInputValue = (date) => {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return localDate.toISOString().slice(0, 10);
+};
+const createInvoiceDraft = () => {
+  const today = toDateInputValue(new Date());
+  const billingMonth = today.slice(0, 7);
+  return {
+    invoiceNumber: `INV-${billingMonth.replace("-", "")}-${Math.random()
+      .toString(36)
+      .slice(2, 8)
+      .toUpperCase()}`,
+    issueDate: today,
+    dueDate: "",
+    billingMonth,
+    clientName: "",
+    clientAddress: "",
+    clientEmail: "",
+    clientPhone: "",
+    placeOfSupply: "",
+    items: [{ description: "", hsnSac: "", quantity: 1, unitPrice: 0, taxRate: 0 }],
+  };
+};
+const roundMoney = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+const makeInvoicePayload = (draft, profile) => {
+  const items = draft.items.map((item) => {
+    const quantity = Number(item.quantity) || 0;
+    const unitPrice = Number(item.unitPrice) || 0;
+    const taxRate = Number(item.taxRate) || 0;
+    const amount = roundMoney(quantity * unitPrice);
+    const taxAmount = roundMoney((amount * taxRate) / 100);
+    return {
+      description: item.description.trim(),
+      hsnSac: item.hsnSac.trim(),
+      quantity,
+      unitPrice,
+      taxRate,
+      amount,
+      taxAmount,
+    };
+  });
+  const subtotal = roundMoney(items.reduce((sum, item) => sum + item.amount, 0));
+  const taxTotal = roundMoney(items.reduce((sum, item) => sum + item.taxAmount, 0));
+  return {
+    invoiceNumber: draft.invoiceNumber.trim(),
+    issueDate: draft.issueDate,
+    dueDate: draft.dueDate || null,
+    billingMonth: draft.billingMonth,
+    company: {
+      name: profile.companyName || "",
+      address: profile.address || "",
+      email: profile.email || "",
+      phone: profile.phone || "",
+      gstin: profile.gstin || "",
+    },
+    clientName: draft.clientName.trim(),
+    clientAddress: draft.clientAddress.trim(),
+    clientEmail: draft.clientEmail.trim(),
+    clientPhone: draft.clientPhone.trim(),
+    placeOfSupply: draft.placeOfSupply.trim(),
+    items,
+    subtotal,
+    taxTotal,
+    total: roundMoney(subtotal + taxTotal),
+  };
+};
 
 export default function Invoices() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -150,13 +220,18 @@ export default function Invoices() {
   const [importSummary, setImportSummary] = useState(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [profile, setProfile] = useState({
     companyName: "",
     email: "",
     phone: "",
     address: "",
-    taxId: "",
+    gstin: "",
   });
+  const [invoiceComposerOpen, setInvoiceComposerOpen] = useState(false);
+  const [invoiceDraft, setInvoiceDraft] = useState(null);
+  const [invoicePreview, setInvoicePreview] = useState(null);
   const [whatsappInvoices, setWhatsappInvoices] = useState([]);
   const [selectedClientKeys, setSelectedClientKeys] = useState([]);
   const [templates, setTemplates] = useState([]);
@@ -356,8 +431,13 @@ export default function Invoices() {
     try {
       const savedProfile = await fetchInvoiceProfile();
       if (savedProfile && typeof savedProfile === "object") {
-        setProfile((current) => ({ ...current, ...savedProfile }));
+        setProfile((current) => ({
+          ...current,
+          ...savedProfile,
+          gstin: savedProfile.gstin || savedProfile.taxId || current.gstin,
+        }));
       }
+      setProfileLoaded(true);
     } catch (error) {
       setNotice({
         type: "error",
@@ -368,6 +448,107 @@ export default function Invoices() {
     }
   };
 
+  const resetPanelView = () => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const periodChanged = year !== dashboardYear || month !== dashboardMonth;
+
+    setMobileMenuOpen(false);
+    setSelectedClientKeys([]);
+    setProfileOpen(false);
+    setInvoiceComposerOpen(false);
+    setInvoicePreview(null);
+    setWhatsappInvoices([]);
+    setTemplates([]);
+    setSelectedTemplate("");
+    setTemplateError("");
+    setPreviewPdf(null);
+    setImportFile(null);
+    setImportSummary(null);
+    setNotice(null);
+    setLoadError("");
+    setDashboardError("");
+    setDashboardYear(year);
+    setDashboardMonth(month);
+    if (importInputRef.current) importInputRef.current.value = "";
+    if (logoInputRef.current) logoInputRef.current.value = "";
+    setResetConfirmOpen(false);
+
+    if (!periodChanged) loadDashboard();
+  };
+
+  const openInvoiceComposer = async () => {
+    if (!profileLoaded) {
+      setProfileLoading(true);
+      try {
+        const savedProfile = await fetchInvoiceProfile();
+        setProfile((current) => ({
+          ...current,
+          ...(savedProfile || {}),
+          gstin: savedProfile?.gstin || savedProfile?.taxId || current.gstin,
+        }));
+        setProfileLoaded(true);
+      } catch (error) {
+        setNotice({
+          type: "error",
+          text: getErrorMessage(error, "Unable to load company profile."),
+        });
+        return;
+      } finally {
+        setProfileLoading(false);
+      }
+    }
+    setInvoiceDraft(createInvoiceDraft());
+    setInvoiceComposerOpen(true);
+    setNotice(null);
+  };
+
+  const updateInvoiceDraft = (field, value) => {
+    setInvoiceDraft((current) => ({ ...current, [field]: value }));
+  };
+
+  const updateInvoiceDraftItem = (index, field, value) => {
+    setInvoiceDraft((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item,
+      ),
+    }));
+  };
+
+  const handleGenerateInvoice = (event) => {
+    event.preventDefault();
+    const items = invoiceDraft?.items.filter(
+      (item) => item.description.trim(),
+    );
+    if (!invoiceDraft?.clientName.trim() || !items?.length) {
+      setNotice({
+        type: "error",
+        text: "Enter the client name and at least one invoice item.",
+      });
+      return;
+    }
+
+    const invoice = makeInvoicePayload({ ...invoiceDraft, items }, profile);
+    setInvoicePreview(invoice);
+    setInvoiceComposerOpen(false);
+    setNotice({
+      type: "success",
+      text: "One-page invoice preview is ready. This frontend draft is not saved to the backend.",
+    });
+  };
+
+  const printInvoice = () => {
+    if (!invoicePreview) return;
+    const previousTitle = document.title;
+    document.title = invoicePreview.invoiceNumber;
+    window.print();
+    window.setTimeout(() => {
+      document.title = previousTitle;
+    }, 1000);
+  };
+
   const handleSaveProfile = async (event) => {
     event.preventDefault();
     const succeeded = await runAction(
@@ -375,7 +556,10 @@ export default function Invoices() {
       () => updateInvoiceProfile(profile),
       "Company profile saved.",
     );
-    if (succeeded) setProfileOpen(false);
+    if (succeeded) {
+      setProfileLoaded(true);
+      setProfileOpen(false);
+    }
   };
 
   const handleLogoUpload = async (event) => {
@@ -611,9 +795,13 @@ export default function Invoices() {
     .filter(
       (invoice, index, invoicesForSelection) =>
         invoicesForSelection.findIndex(
-        (item) => getInvoiceSelectionKey(item) === getInvoiceSelectionKey(invoice),
+          (item) =>
+            getInvoiceSelectionKey(item) === getInvoiceSelectionKey(invoice),
         ) === index,
     );
+  const draftTotals = invoiceDraft
+    ? makeInvoicePayload(invoiceDraft, profile)
+    : null;
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-slate-50 font-sans">
@@ -661,12 +849,30 @@ export default function Invoices() {
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
+              onClick={openInvoiceComposer}
+              className="inline-flex items-center gap-2 rounded-xl bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-800"
+            >
+              <Plus className="h-4 w-4" />
+              <span className="hidden sm:inline">Create invoice</span>
+            </button>
+            <button
+              type="button"
               onClick={openCompanyProfile}
               disabled={profileLoading}
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <Settings2 className="h-4 w-4" />
               <span className="hidden sm:inline">Company profile</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setResetConfirmOpen(true)}
+              disabled={Boolean(busyAction)}
+              className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+              title="Clear panel filters and temporary UI state"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span className="hidden sm:inline">Reset view</span>
             </button>
             <button
               type="button"
@@ -1258,6 +1464,367 @@ export default function Invoices() {
         </div>
       </main>
 
+      {invoiceComposerOpen && invoiceDraft && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-3 sm:p-5">
+          <form
+            onSubmit={handleGenerateInvoice}
+            className="max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6"
+          >
+            <div className="mb-5 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Create invoice</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Fill in the client and line items. The preview is formatted to fit on one A4 page.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close invoice form"
+                onClick={() => setInvoiceComposerOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-5">
+              <section>
+                <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Invoice details
+                </h3>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {[
+                    ["invoiceNumber", "Invoice number", "text"],
+                    ["issueDate", "Issue date", "date"],
+                    ["dueDate", "Due date (optional)", "date"],
+                    ["billingMonth", "Billing month", "month"],
+                  ].map(([field, label, type]) => (
+                    <label key={field} className="space-y-1 text-[11px] font-semibold text-slate-600">
+                      {label}
+                      <input
+                        type={type}
+                        value={invoiceDraft[field]}
+                        required={field !== "dueDate"}
+                        onChange={(event) => updateInvoiceDraft(field, event.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              <section>
+                <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Bill to
+                </h3>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {[
+                    ["clientName", "Client name", "text"],
+                    ["clientEmail", "Client email", "email"],
+                    ["clientPhone", "Client phone", "tel"],
+                    ["placeOfSupply", "Place of supply", "text"],
+                  ].map(([field, label, type]) => (
+                    <label key={field} className="space-y-1 text-[11px] font-semibold text-slate-600">
+                      {label}
+                      <input
+                        type={type}
+                        value={invoiceDraft[field]}
+                        required={field === "clientName"}
+                        onChange={(event) => updateInvoiceDraft(field, event.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
+                      />
+                    </label>
+                  ))}
+                  <label className="space-y-1 text-[11px] font-semibold text-slate-600 sm:col-span-2 lg:col-span-3">
+                    Client address
+                    <textarea
+                      rows="2"
+                      maxLength="240"
+                      value={invoiceDraft.clientAddress}
+                      onChange={(event) => updateInvoiceDraft("clientAddress", event.target.value)}
+                      className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
+                    />
+                  </label>
+                </div>
+              </section>
+
+              <section>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Items
+                  </h3>
+                  <button
+                    type="button"
+                    disabled={invoiceDraft.items.length >= 8}
+                    onClick={() =>
+                      setInvoiceDraft((current) => ({
+                        ...current,
+                        items: [
+                          ...current.items,
+                          { description: "", hsnSac: "", quantity: 1, unitPrice: 0, taxRate: 0 },
+                        ],
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-200 px-2.5 py-1.5 text-[10px] font-semibold text-cyan-700 hover:bg-cyan-50 disabled:opacity-50"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Add item {invoiceDraft.items.length}/8
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  {invoiceDraft.items.map((item, index) => (
+                    <div key={index} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-[10px] font-bold text-slate-500">
+                          Item {index + 1}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove item ${index + 1}`}
+                          disabled={invoiceDraft.items.length <= 1}
+                          onClick={() =>
+                            setInvoiceDraft((current) => ({
+                              ...current,
+                              items: current.items.filter((_, itemIndex) => itemIndex !== index),
+                            }))
+                          }
+                          className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
+                        <label className="space-y-1 text-[10px] font-semibold text-slate-600 sm:col-span-2 lg:col-span-2">
+                          Description
+                          <input
+                            type="text"
+                            maxLength="90"
+                            required
+                            value={item.description}
+                            onChange={(event) => updateInvoiceDraftItem(index, "description", event.target.value)}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
+                          />
+                        </label>
+                        <label className="space-y-1 text-[10px] font-semibold text-slate-600">
+                          HSN/SAC
+                          <input
+                            type="text"
+                            maxLength="20"
+                            value={item.hsnSac}
+                            onChange={(event) => updateInvoiceDraftItem(index, "hsnSac", event.target.value)}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
+                          />
+                        </label>
+                        {[
+                          ["quantity", "Quantity", "0.01"],
+                          ["unitPrice", "Unit price (₹)", "0"],
+                          ["taxRate", "Tax %", "0"],
+                        ].map(([field, label, min]) => (
+                          <label key={field} className="space-y-1 text-[10px] font-semibold text-slate-600">
+                            {label}
+                            <input
+                              type="number"
+                              min={min}
+                              step="any"
+                              required
+                              value={item[field]}
+                              onChange={(event) => updateInvoiceDraftItem(index, field, event.target.value)}
+                              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-right text-[10px] text-slate-500">
+                        Line amount: {formatCurrency(draftTotals?.items[index]?.amount || 0)} · Tax: {formatCurrency(draftTotals?.items[index]?.taxAmount || 0)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <div className="flex flex-wrap justify-end gap-x-5 gap-y-1 border-t border-slate-200 pt-3 text-xs">
+                <span>Subtotal: <strong>{formatCurrency(draftTotals?.subtotal || 0)}</strong></span>
+                <span>Tax: <strong>{formatCurrency(draftTotals?.taxTotal || 0)}</strong></span>
+                <span className="text-cyan-700">Total: <strong>{formatCurrency(draftTotals?.total || 0)}</strong></span>
+              </div>
+
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-[10px] leading-relaxed text-amber-800">
+                This creates a frontend-only invoice draft for print/save as PDF. Email and WhatsApp sending require a saved invoice ID from a backend create endpoint.
+              </p>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setInvoiceComposerOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-2 rounded-xl bg-cyan-700 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-800"
+              >
+                <Eye className="h-4 w-4" />
+                Preview invoice
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {invoicePreview && (
+        <div className="invoice-preview-overlay">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Invoice preview ${invoicePreview.invoiceNumber}`}
+            className="invoice-preview-dialog"
+          >
+            <div className="invoice-preview-toolbar">
+              <div>
+                <p className="text-xs font-bold text-slate-900">
+                  One-page invoice · {invoicePreview.invoiceNumber}
+                </p>
+                <p className="mt-0.5 text-[10px] text-slate-500">
+                  Print dialog mein “Save as PDF” choose karein. This draft is not stored on the server.
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={printInvoice}
+                  className="rounded-lg bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-800"
+                >
+                  Print / Save PDF
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close invoice preview"
+                  onClick={() => setInvoicePreview(null)}
+                  className="invoice-preview-close rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <article className="invoice-paper">
+              <header className="invoice-paper-header">
+                <div>
+                  <img
+                    src={profile.logoUrl || profile.logo || ecurveLogo}
+                    alt={`${invoicePreview.company.name || "Company"} logo`}
+                    className="invoice-paper-logo"
+                  />
+                </div>
+                <div className="invoice-paper-company">
+                  <strong>{invoicePreview.company.name || "Company name"}</strong>
+                  {invoicePreview.company.address}
+                  {invoicePreview.company.email && <div>{invoicePreview.company.email}</div>}
+                  {invoicePreview.company.phone && <div>{invoicePreview.company.phone}</div>}
+                  {invoicePreview.company.gstin && <div>GSTIN: {invoicePreview.company.gstin}</div>}
+                </div>
+              </header>
+
+              <section className="invoice-paper-billing">
+                <div className="invoice-paper-client">
+                  <div className="invoice-paper-label">Bill to</div>
+                  <strong>{invoicePreview.clientName}</strong>
+                  {invoicePreview.clientAddress && <div>{invoicePreview.clientAddress}</div>}
+                  {invoicePreview.clientEmail && <div>{invoicePreview.clientEmail}</div>}
+                  {invoicePreview.clientPhone && <div>{invoicePreview.clientPhone}</div>}
+                  {invoicePreview.placeOfSupply && <div>Place of supply: {invoicePreview.placeOfSupply}</div>}
+                </div>
+                <div className="invoice-paper-meta">
+                  <div>
+                    <div className="invoice-paper-label">Invoice number</div>
+                    <strong>{invoicePreview.invoiceNumber}</strong>
+                  </div>
+                  <div>
+                    <div className="invoice-paper-label">Billing month</div>
+                    <strong>{invoicePreview.billingMonth}</strong>
+                  </div>
+                  <div>
+                    <div className="invoice-paper-label">Issue date</div>
+                    {formatDate(invoicePreview.issueDate)}
+                  </div>
+                  <div>
+                    <div className="invoice-paper-label">Due date</div>
+                    {invoicePreview.dueDate ? formatDate(invoicePreview.dueDate) : "—"}
+                  </div>
+                </div>
+              </section>
+
+              <h1 className="invoice-paper-title">Invoice</h1>
+
+              <table className="invoice-paper-table">
+                <colgroup>
+                  <col style={{ width: "34%" }} />
+                  <col style={{ width: "14%" }} />
+                  <col style={{ width: "12%" }} />
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "10%" }} />
+                  <col style={{ width: "14%" }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Description</th>
+                    <th>HSN/SAC</th>
+                    <th className="invoice-number-cell">Qty</th>
+                    <th className="invoice-number-cell">Unit price</th>
+                    <th className="invoice-number-cell">Tax %</th>
+                    <th className="invoice-number-cell">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invoicePreview.items.map((item, index) => (
+                    <tr key={`${item.description}-${index}`}>
+                      <td className="invoice-description">{item.description}</td>
+                      <td>{item.hsnSac || "—"}</td>
+                      <td className="invoice-number-cell">{item.quantity}</td>
+                      <td className="invoice-number-cell">{formatCurrency(item.unitPrice)}</td>
+                      <td className="invoice-number-cell">{item.taxRate}%</td>
+                      <td className="invoice-number-cell">{formatCurrency(item.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <section className="invoice-paper-summary">
+                <div className="invoice-paper-place">
+                  <div className="invoice-paper-label">Billing period</div>
+                  {invoicePreview.billingMonth}
+                </div>
+                <div className="invoice-paper-totals">
+                  <div className="invoice-paper-total-row">
+                    <span>Subtotal</span>
+                    <span>{formatCurrency(invoicePreview.subtotal)}</span>
+                  </div>
+                  <div className="invoice-paper-total-row">
+                    <span>Tax total</span>
+                    <span>{formatCurrency(invoicePreview.taxTotal)}</span>
+                  </div>
+                  <div className="invoice-paper-total-row grand">
+                    <span>Total</span>
+                    <span>{formatCurrency(invoicePreview.total)}</span>
+                  </div>
+                </div>
+              </section>
+
+              <footer className="invoice-paper-footer">
+                <div className="invoice-paper-company">
+                  {invoicePreview.company.email}
+                  {invoicePreview.company.phone && ` · ${invoicePreview.company.phone}`}
+                </div>
+                <div className="invoice-paper-signature">Authorized signatory</div>
+              </footer>
+            </article>
+          </div>
+        </div>
+      )}
+
       {profileOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4">
           <form
@@ -1284,7 +1851,7 @@ export default function Invoices() {
                 ["companyName", "Company name", "text"],
                 ["email", "Business email", "email"],
                 ["phone", "Phone", "tel"],
-                ["taxId", "GSTIN / Tax ID", "text"],
+                ["gstin", "GSTIN", "text"],
               ].map(([key, label, type]) => (
                 <label key={key} className="space-y-1 text-[11px] font-semibold text-slate-600">
                   {label}
@@ -1318,6 +1885,49 @@ export default function Invoices() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {resetConfirmOpen && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 p-4">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="invoice-reset-title"
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                <RotateCcw className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 id="invoice-reset-title" className="text-sm font-bold text-slate-900">
+                  Reset invoice panel?
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  This clears filters, client selections, upload results, notices, and open panels. Saved invoices, company profile, and logo will not be deleted.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResetConfirmOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={resetPanelView}
+                disabled={Boolean(busyAction)}
+                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset view
+              </button>
+            </div>
+          </section>
         </div>
       )}
 
