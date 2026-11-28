@@ -22,6 +22,7 @@ import {
   emailInvoicePdf,
   fetchInvoiceDashboard,
   fetchInvoicePdfPreview,
+  fetchInvoiceProfile,
   fetchInvoiceWhatsappTemplates,
   fetchInvoices,
   getInvoiceRows,
@@ -75,8 +76,11 @@ const getStatusClass = (status) => {
 };
 const getDeliveryStatus = (invoice, channel) =>
   invoice?.[`${channel}Status`] ||
-  invoice?.[`${channel}DeliveryStatus`] ||
   invoice?.[channel]?.status ||
+  "Not sent";
+const getWhatsappDeliveryStatus = (invoice) =>
+  invoice?.whatsappDeliveryStatus ||
+  invoice?.whatsappDelivery?.status ||
   "Not sent";
 const getWhatsappError = (invoice) => {
   const candidates = [
@@ -109,6 +113,14 @@ const getWhatsappError = (invoice) => {
     ""
   );
 };
+const getSkippedRowLabel = (row, index) => {
+  if (typeof row === "string") return row;
+  if (typeof row === "number") return `Row ${row}`;
+  const rowNumber = row?.rowNumber ?? row?.row ?? row?.rowIndex;
+  const reason =
+    row?.reason || row?.message || row?.error || "Missing mobile number";
+  return `${rowNumber != null ? `Row ${rowNumber}: ` : `Skipped row ${index + 1}: `}${reason}`;
+};
 
 export default function Invoices() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -119,7 +131,9 @@ export default function Invoices() {
   const [busyAction, setBusyAction] = useState("");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [importFile, setImportFile] = useState(null);
+  const [importSummary, setImportSummary] = useState(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
   const [profile, setProfile] = useState({
     companyName: "",
     email: "",
@@ -256,8 +270,10 @@ export default function Invoices() {
       return;
     }
     setImportFile(file);
+    setImportSummary(null);
     setUploadProgress(0);
-    await runAction(
+    let completedImport = null;
+    const succeeded = await runAction(
       "import",
       async () => {
         const result = await importInvoices(file, setUploadProgress);
@@ -271,22 +287,53 @@ export default function Invoices() {
         if (refreshedInvoices.length === 0 && importedInvoices.length > 0) {
           setInvoices(importedInvoices);
         }
+        const responseData = result?.data ?? result;
+        const countValue =
+          responseData?.count ??
+          responseData?.invoiceCount ??
+          responseData?.importedCount;
+        const rawSkippedRows = responseData?.skippedRows ?? [];
+        const skippedRows = Array.isArray(rawSkippedRows)
+          ? rawSkippedRows
+          : Array.isArray(rawSkippedRows?.rows)
+            ? rawSkippedRows.rows
+            : [];
         const count =
-          Number(
-            result?.count ??
-              result?.invoiceCount ??
-              result?.importedCount ??
-              result?.data?.count,
-          ) || importedInvoices.length || refreshedInvoices.length;
-        return { count };
+          countValue == null
+            ? importedInvoices.length || refreshedInvoices.length
+            : Number(countValue) || 0;
+        const skippedCount =
+          typeof rawSkippedRows === "number"
+            ? rawSkippedRows
+            : Number(rawSkippedRows?.count) || skippedRows.length;
+        completedImport = { count, skippedCount, skippedRows };
+        return completedImport;
       },
-      ({ count }) =>
-        count
-          ? `Imported ${count} invoice${count === 1 ? "" : "s"}.`
-          : "Spreadsheet imported. The invoice list has been refreshed.",
+      ({ count, skippedCount }) =>
+        `Imported ${count} invoice${count === 1 ? "" : "s"}; ${skippedCount} row${skippedCount === 1 ? "" : "s"} skipped.`,
     );
+    if (succeeded) setImportSummary(completedImport);
     setImportFile(null);
     if (importInputRef.current) importInputRef.current.value = "";
+  };
+
+  const openCompanyProfile = async () => {
+    setProfileOpen(true);
+    setProfileLoading(true);
+    setNotice(null);
+    try {
+      const savedProfile = await fetchInvoiceProfile();
+      if (savedProfile && typeof savedProfile === "object") {
+        setProfile((current) => ({ ...current, ...savedProfile }));
+      }
+    } catch (error) {
+      setNotice({
+        type: "error",
+        text: getErrorMessage(error, "Unable to load company profile."),
+      });
+    } finally {
+      setProfileLoading(false);
+    }
   };
 
   const handleSaveProfile = async (event) => {
@@ -496,10 +543,8 @@ export default function Invoices() {
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setNotice(null);
-                setProfileOpen(true);
-              }}
+              onClick={openCompanyProfile}
+              disabled={profileLoading}
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <Settings2 className="h-4 w-4" />
@@ -698,6 +743,7 @@ export default function Invoices() {
                                   const previewAction = `preview-${invoiceNumber}`;
                                   const emailStatus = getDeliveryStatus(invoice, "email");
                                   const whatsappStatus = getDeliveryStatus(invoice, "whatsapp");
+                                  const whatsappDeliveryStatus = getWhatsappDeliveryStatus(invoice);
                                   const whatsappError = getWhatsappError(invoice);
                                   return (
                                     <div key={`${invoiceNumber}-${invoiceIndex}`} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -711,6 +757,9 @@ export default function Invoices() {
                                         </span>
                                         <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(whatsappStatus)}`}>
                                           WhatsApp: {whatsappStatus}
+                                        </span>
+                                        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${getStatusClass(whatsappDeliveryStatus)}`}>
+                                          Delivery: {whatsappDeliveryStatus}
                                         </span>
                                         {invoice.pdfUrl && (
                                           <button
@@ -729,7 +778,8 @@ export default function Invoices() {
                                         )}
                                       </div>
                                       {(whatsappError ||
-                                        String(whatsappStatus).toLowerCase() === "failed") && (
+                                        String(whatsappStatus).toLowerCase() === "failed" ||
+                                        String(whatsappDeliveryStatus).toLowerCase() === "failed") && (
                                         <p className="text-[10px] text-rose-700 sm:ml-auto">
                                           WhatsApp detail: {whatsappError || "Delivery failed; no error details were provided."}
                                         </p>
@@ -810,6 +860,25 @@ export default function Invoices() {
                         ? "Processing imported invoices…"
                         : `Uploading ${uploadProgress}%`}
                     </p>
+                  </div>
+                )}
+                {importSummary && (
+                  <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-2 text-[10px] text-emerald-800">
+                    <p className="font-semibold">
+                      Imported: {importSummary.count} · Skipped: {importSummary.skippedCount}
+                    </p>
+                    {importSummary.skippedRows.length > 0 && (
+                      <ul className="mt-1 list-inside list-disc space-y-0.5">
+                        {importSummary.skippedRows.slice(0, 5).map((row, index) => (
+                          <li key={`${getSkippedRowLabel(row, index)}-${index}`}>
+                            {getSkippedRowLabel(row, index)}
+                          </li>
+                        ))}
+                        {importSummary.skippedRows.length > 5 && (
+                          <li>And {importSummary.skippedRows.length - 5} more skipped rows</li>
+                        )}
+                      </ul>
+                    )}
                   </div>
                 )}
               </div>
@@ -1012,6 +1081,12 @@ export default function Invoices() {
                 <X className="h-4 w-4" />
               </button>
             </div>
+            {profileLoading && (
+              <p className="mb-3 flex items-center gap-2 text-xs text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading saved company details…
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               {[
                 ["companyName", "Company name", "text"],
@@ -1024,6 +1099,7 @@ export default function Invoices() {
                   <input
                     type={type}
                     value={profile[key]}
+                    disabled={profileLoading}
                     onChange={(event) => setProfile((current) => ({ ...current, [key]: event.target.value }))}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                   />
@@ -1034,6 +1110,7 @@ export default function Invoices() {
                 <textarea
                   rows="3"
                   value={profile.address}
+                  disabled={profileLoading}
                   onChange={(event) => setProfile((current) => ({ ...current, address: event.target.value }))}
                   className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-normal text-slate-800 outline-none focus:border-cyan-500"
                 />
@@ -1043,7 +1120,7 @@ export default function Invoices() {
               <button type="button" onClick={() => setProfileOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
                 Cancel
               </button>
-              <button type="submit" disabled={busyAction === "profile"} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60">
+              <button type="submit" disabled={profileLoading || busyAction === "profile"} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60">
                 {busyAction === "profile" && <Loader2 className="h-4 w-4 animate-spin" />}
                 Save profile
               </button>

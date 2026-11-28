@@ -1,5 +1,4 @@
-import api from "../api/axios";
-import { backendBaseUrl } from "../api/axios";
+import api, { backendBaseUrl } from "../api/axios";
 
 const getPayloadData = (response) => response?.data ?? response;
 const getUploadProgressHandler = (onProgress) => (event) => {
@@ -42,6 +41,15 @@ export const fetchInvoiceDashboard = async (year, month) => {
     throw new Error("Unexpected invoice dashboard response");
   }
   return dashboard;
+};
+
+export const fetchInvoiceProfile = async () => {
+  const response = await api.get("/invoices/profile");
+  const payload = getPayloadData(response);
+  if (payload?.success === false) {
+    throw new Error(payload.message || "Unable to load company profile");
+  }
+  return payload?.data?.profile || payload?.profile || payload?.data || payload;
 };
 
 export const fetchInvoicePdfPreview = (pdfUrl) => {
