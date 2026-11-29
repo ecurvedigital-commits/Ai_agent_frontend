@@ -30,6 +30,7 @@ import ecurveLogo from "../assets/logo.png";
 import { backendBaseUrl } from "../../api/axios";
 import "../invoice-print.css";
 import {
+  deleteAllInvoices,
   deleteInvoice,
   downloadInvoicePdf,
   emailInvoicePdf,
@@ -573,6 +574,7 @@ export default function Invoices() {
   const [dashboardError, setDashboardError] = useState("");
   const [previewPdf, setPreviewPdf] = useState(null);
   const [activeTab, setActiveTab] = useState("invoices");
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
   const [periodMode, setPeriodMode] = useState("month");
   const [selectedImportDate, setSelectedImportDate] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -1027,6 +1029,30 @@ export default function Invoices() {
       current.filter((key) => key !== selectionKey),
     );
     setDeleteTarget(null);
+    await Promise.all([loadInvoices(), loadDashboard()]);
+  };
+
+  const confirmBulkDeleteInvoices = async () => {
+    const deleted = await runAction(
+      "bulk-delete",
+      async () => {
+        const response = await deleteAllInvoices();
+        const payload = response?.data ?? response;
+        const deletedCount = Number(payload?.deletedCount);
+        if (!Number.isInteger(deletedCount) || deletedCount < 0) {
+          throw new Error("Unexpected bulk invoice delete response.");
+        }
+        return { deletedCount };
+      },
+      ({ deletedCount }) =>
+        `${deletedCount} invoice${deletedCount === 1 ? "" : "s"} deleted from your account.`,
+    );
+    setBulkDeleteConfirmOpen(false);
+    if (!deleted) return;
+
+    setInvoices([]);
+    setSelectedInvoiceKeys([]);
+    setSelectedClientKeys([]);
     await Promise.all([loadInvoices(), loadDashboard()]);
   };
 

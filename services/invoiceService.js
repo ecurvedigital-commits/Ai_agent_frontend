@@ -31,6 +31,8 @@ export const fetchInvoices = async () => {
 export const deleteInvoice = (invoiceId) =>
   api.delete(`/invoices/${encodeURIComponent(invoiceId)}`);
 
+export const deleteAllInvoices = () => api.delete("/invoices/bulk");
+
 export const fetchInvoiceDashboard = async (year, month) => {
   const response = await api.get("/invoices/dashboard", {
     params: { year, month },
