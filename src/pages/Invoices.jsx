@@ -1038,6 +1038,13 @@ export default function Invoices() {
       async () => {
         const response = await deleteAllInvoices();
         const payload = response?.data ?? response;
+        if (response?.success === false || payload?.success === false) {
+          throw new Error(
+            response?.message ||
+              payload?.message ||
+              "Bulk invoice deletion failed.",
+          );
+        }
         const deletedCount = Number(payload?.deletedCount);
         if (!Number.isInteger(deletedCount) || deletedCount < 0) {
           throw new Error("Unexpected bulk invoice delete response.");
@@ -1567,6 +1574,22 @@ export default function Invoices() {
                       <Upload className="h-4 w-4" />
                     )}
                     {busyAction === "import" ? "Importing..." : "Import Excel"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBulkDeleteConfirmOpen(true)}
+                    disabled={loading || invoices.length === 0 || Boolean(busyAction)}
+                    title="Delete every invoice in your account, including filtered-out invoices"
+                    className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    {busyAction === "bulk-delete" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
+                    {busyAction === "bulk-delete"
+                      ? "Deleting..."
+                      : "Delete all invoices"}
                   </button>
 
                   <input
@@ -3263,6 +3286,59 @@ export default function Invoices() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {bulkDeleteConfirmOpen && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/50 p-4">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="invoice-bulk-delete-title"
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                <Trash2 className="h-4 w-4" />
+              </div>
+              <div>
+                <h2
+                  id="invoice-bulk-delete-title"
+                  className="text-sm font-bold text-slate-900"
+                >
+                  Delete all invoices?
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  This permanently deletes every invoice in your account,
+                  including invoices outside the current filters. This action
+                  cannot be undone.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBulkDeleteConfirmOpen(false)}
+                disabled={Boolean(busyAction)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmBulkDeleteInvoices}
+                disabled={Boolean(busyAction)}
+                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {busyAction === "bulk-delete" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Delete all
+              </button>
+            </div>
+          </section>
         </div>
       )}
 
