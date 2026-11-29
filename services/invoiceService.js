@@ -28,6 +28,9 @@ export const fetchInvoices = async () => {
   throw new Error("Unexpected invoices response");
 };
 
+export const deleteInvoice = (invoiceId) =>
+  api.delete(`/invoices/${encodeURIComponent(invoiceId)}`);
+
 export const fetchInvoiceDashboard = async (year, month) => {
   const response = await api.get("/invoices/dashboard", {
     params: { year, month },

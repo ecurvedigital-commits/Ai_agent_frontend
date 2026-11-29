@@ -20,14 +20,17 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  Trash2,
   Upload,
   Users,
   X,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import ecurveLogo from "../assets/logo.png";
+import { backendBaseUrl } from "../../api/axios";
 import "../invoice-print.css";
 import {
+  deleteInvoice,
   downloadInvoicePdf,
   emailInvoicePdf,
   fetchInvoiceDashboard,
@@ -123,6 +126,86 @@ const formatDate = (date) => {
       });
 };
 
+const formatDateTime = (date) => {
+  if (!date) return "";
+  const parsedDate = new Date(date);
+  return Number.isNaN(parsedDate.getTime())
+    ? String(date)
+    : parsedDate.toLocaleString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+};
+
+const getDeliveryDetails = (invoice, channel) =>
+  invoice?.delivery?.[channel] || {};
+
+const getDeliveryPdfHref = (url) => {
+  if (typeof url !== "string" || !url.trim()) return "";
+  try {
+    const resolvedUrl = new URL(url, `${backendBaseUrl}/`);
+    return ["http:", "https:"].includes(resolvedUrl.protocol)
+      ? resolvedUrl.href
+      : "";
+  } catch {
+    return "";
+  }
+};
+
+const DeliveryDetails = ({ invoice, channel }) => {
+  const details = getDeliveryDetails(invoice, channel);
+  const recipient =
+    details.recipient || details.to || details.email || details.phone;
+  const sentAt =
+    details.sentAt || details.sentTime || details.sentOn || details.timestamp;
+  const pdfName =
+    details.pdfFilename ||
+    details.pdfFileName ||
+    details.pdfName ||
+    details.filename ||
+    details.fileName ||
+    details.pdf?.filename;
+  const pdfUrl =
+    details.pdfUrl ||
+    details.pdfLink ||
+    details.fileUrl ||
+    details.link ||
+    details.pdf?.url;
+  const pdfHref = getDeliveryPdfHref(pdfUrl);
+
+  if (!recipient && !sentAt && !pdfName && !pdfHref) return null;
+
+  return (
+    <div className="mt-1 space-y-0.5 text-[10px] leading-relaxed text-slate-500">
+      <p className="font-semibold text-slate-600">
+        {channel === "email" ? "Email details" : "WhatsApp details"}
+      </p>
+      {recipient && <p className="break-all">To: {recipient}</p>}
+      {sentAt && <p>Sent: {formatDateTime(sentAt)}</p>}
+      {(pdfName || pdfHref) && (
+        <p className="break-all">
+          PDF:{" "}
+          {pdfHref ? (
+            <a
+              href={pdfHref}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-cyan-700 underline decoration-cyan-300 underline-offset-2 hover:text-cyan-900"
+            >
+              {pdfName || "View sent PDF"}
+            </a>
+          ) : (
+            pdfName
+          )}
+        </p>
+      )}
+    </div>
+  );
+};
+
 const toDateInputValue = (date) => {
   const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return localDate.toISOString().slice(0, 10);
@@ -172,6 +255,16 @@ const matchesSelectedPeriod = (invoice, year, month) => {
 const getTemplateName = (template) =>
   template?.name || template?.templateName || template?.id || "";
 
+const isApprovedTemplate = (template) =>
+  String(template?.status || "").toUpperCase() === "APPROVED";
+
+const getTemplateStatusLabel = (template) => {
+  const status = String(template?.status || "").toUpperCase();
+  if (status === "PENDING" || status === "IN_REVIEW") return "In review";
+  if (!status) return "Not approved";
+  return status.charAt(0) + status.slice(1).toLowerCase();
+};
+
 const getDeliveryCounts = (counts = {}) => ({
   sentCount: Number(counts?.sentCount) || 0,
   failedCount: Number(counts?.failedCount) || 0,
@@ -179,9 +272,13 @@ const getDeliveryCounts = (counts = {}) => ({
 });
 
 const getDeliveryStatus = (invoice, channel) =>
-  invoice?.[`${channel}Status`] || invoice?.[channel]?.status || "Not sent";
+  invoice?.delivery?.[channel]?.status ||
+  invoice?.[`${channel}Status`] ||
+  invoice?.[channel]?.status ||
+  "Not sent";
 
 const getWhatsappDeliveryStatus = (invoice) =>
+  invoice?.delivery?.whatsapp?.status ||
   invoice?.whatsappDeliveryStatus ||
   invoice?.whatsappDelivery?.status ||
   "Not sent";
@@ -460,6 +557,7 @@ export default function Invoices() {
   const [invoiceComposerOpen, setInvoiceComposerOpen] = useState(false);
   const [invoiceDraft, setInvoiceDraft] = useState(null);
   const [invoicePreview, setInvoicePreview] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [whatsappInvoices, setWhatsappInvoices] = useState([]);
   const [selectedClientKeys, setSelectedClientKeys] = useState([]);
   const [selectedInvoiceKeys, setSelectedInvoiceKeys] = useState([]);
@@ -894,6 +992,44 @@ export default function Invoices() {
     if (sent) await Promise.all([loadInvoices(), loadDashboard()]);
   };
 
+  const handleDeleteInvoice = (invoice) => {
+    if (!getInvoiceId(invoice)) {
+      setNotice({
+        type: "error",
+        text: "This invoice has no ID and cannot be deleted.",
+      });
+      return;
+    }
+    setDeleteTarget(invoice);
+  };
+
+  const confirmDeleteInvoice = async () => {
+    if (!deleteTarget) return;
+    const invoice = deleteTarget;
+    const id = getInvoiceId(invoice);
+    if (!id) return;
+
+    const deleted = await runAction(
+      `delete-${id}`,
+      () => deleteInvoice(id),
+      `Invoice ${getInvoiceNumber(invoice)} deleted.`,
+    );
+    if (!deleted) {
+      setDeleteTarget(null);
+      return;
+    }
+
+    const selectionKey = getInvoiceSelectionKey(invoice);
+    setInvoices((current) =>
+      current.filter((item) => getInvoiceId(item) !== id),
+    );
+    setSelectedInvoiceKeys((current) =>
+      current.filter((key) => key !== selectionKey),
+    );
+    setDeleteTarget(null);
+    await Promise.all([loadInvoices(), loadDashboard()]);
+  };
+
   const sendInvoiceBatch = async (actionId, targets, sendRequest) => {
     if (targets.length === 0) {
       setNotice({
@@ -961,16 +1097,21 @@ export default function Invoices() {
     try {
       const list = await fetchInvoiceWhatsappTemplates();
       setTemplates(list);
-      const firstTemplate = list.find((template) => {
+      const documentTemplateList = list.filter((template) => {
         const header = template?.components?.find(
           (component) => component.type?.toUpperCase() === "HEADER",
         );
         return header?.format?.toUpperCase() === "DOCUMENT";
       });
-      if (firstTemplate) setSelectedTemplate(getTemplateName(firstTemplate));
-      if (!firstTemplate) {
+      const firstApprovedTemplate = documentTemplateList.find(
+        isApprovedTemplate,
+      );
+      if (firstApprovedTemplate) {
+        setSelectedTemplate(getTemplateName(firstApprovedTemplate));
+      }
+      if (documentTemplateList.length === 0) {
         setTemplateError(
-          "No approved document-header templates are available.",
+          "No document-header templates are available.",
         );
       }
     } catch (error) {
@@ -982,7 +1123,12 @@ export default function Invoices() {
 
   const handleWhatsappSend = async (event) => {
     event.preventDefault();
-    if (whatsappInvoices.length === 0 || !selectedTemplate) return;
+    const canSendSelectedTemplate = documentTemplates.some(
+      (template) =>
+        isApprovedTemplate(template) &&
+        getTemplateName(template) === selectedTemplate,
+    );
+    if (whatsappInvoices.length === 0 || !canSendSelectedTemplate) return;
     await sendInvoiceBatch("bulk-whatsapp", whatsappInvoices, (invoiceId) =>
       sendInvoiceWhatsapp(invoiceId, selectedTemplate),
     );
@@ -995,6 +1141,9 @@ export default function Invoices() {
         component.type?.toUpperCase() === "HEADER" &&
         component.format?.toUpperCase() === "DOCUMENT",
     ),
+  );
+  const approvedDocumentTemplates = documentTemplates.filter(
+    isApprovedTemplate,
   );
 
   const currentYear = new Date().getFullYear();
@@ -1998,6 +2147,7 @@ export default function Invoices() {
                           const emailing = busyAction === `email-${invoiceId}`;
                           const downloading =
                             busyAction === `download-${invoiceId}`;
+                          const deleting = busyAction === `delete-${invoiceId}`;
                           const previewing =
                             busyAction === `preview-${invoiceNumber}`;
 
@@ -2097,6 +2247,16 @@ export default function Invoices() {
                                     <MessageCircle className="h-2.5 w-2.5" />
                                     {waBadge.label}
                                   </span>
+                                  <div className="basis-full grid gap-x-3 sm:grid-cols-2">
+                                    <DeliveryDetails
+                                      invoice={invoice}
+                                      channel="email"
+                                    />
+                                    <DeliveryDetails
+                                      invoice={invoice}
+                                      channel="whatsapp"
+                                    />
+                                  </div>
                                 </div>
                                 {waError && (
                                   <p
@@ -2167,6 +2327,20 @@ export default function Invoices() {
                                     className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-50"
                                   >
                                     <MessageCircle className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Delete invoice"
+                                    aria-label={`Delete invoice ${invoiceNumber}`}
+                                    disabled={loading || deleting || !invoiceId}
+                                    onClick={() => handleDeleteInvoice(invoice)}
+                                    className="rounded-lg border border-rose-200 p-2 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                                  >
+                                    {deleting ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    )}
                                   </button>
                                 </div>
                               </td>
@@ -2462,6 +2636,16 @@ export default function Invoices() {
                                                   Preview PDF
                                                 </button>
                                               )}
+                                              <div className="basis-full grid gap-x-3 sm:grid-cols-2">
+                                                <DeliveryDetails
+                                                  invoice={invoice}
+                                                  channel="email"
+                                                />
+                                                <DeliveryDetails
+                                                  invoice={invoice}
+                                                  channel="whatsapp"
+                                                />
+                                              </div>
                                             </div>
                                             {(whatsappError ||
                                               isFailedStatus(whatsappStatus) ||
@@ -3056,6 +3240,58 @@ export default function Invoices() {
         </div>
       )}
 
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/50 p-4">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="invoice-delete-title"
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                <Trash2 className="h-4 w-4" />
+              </div>
+              <div>
+                <h2
+                  id="invoice-delete-title"
+                  className="text-sm font-bold text-slate-900"
+                >
+                  Delete invoice {getInvoiceNumber(deleteTarget)}?
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  This permanently deletes the invoice from your account. This
+                  action cannot be undone.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={Boolean(busyAction)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteInvoice}
+                disabled={Boolean(busyAction)}
+                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {busyAction === `delete-${getInvoiceId(deleteTarget)}` ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Delete invoice
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {resetConfirmOpen && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 p-4">
           <section
@@ -3140,26 +3376,37 @@ export default function Invoices() {
               </p>
             ) : documentTemplates.length === 0 ? (
               <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
-                Loading approved document templates...
+                Loading document templates...
               </p>
             ) : (
               <label className="block space-y-1.5 text-[11px] font-semibold text-slate-600">
-                Approved document-header template
+                Document-header template
                 <select
                   value={selectedTemplate}
                   onChange={(event) => setSelectedTemplate(event.target.value)}
-                  required
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-800 outline-none focus:border-emerald-500"
                 >
                   {documentTemplates.map((template, index) => {
                     const name = getTemplateName(template);
+                    const isApproved = isApprovedTemplate(template);
                     return (
-                      <option key={template.id || name || index} value={name}>
-                        {name}
+                      <option
+                        key={template.id || name || index}
+                        value={name}
+                        disabled={!isApproved}
+                      >
+                        {isApproved
+                          ? name
+                          : `${name} (${getTemplateStatusLabel(template)})`}
                       </option>
                     );
                   })}
                 </select>
+                {approvedDocumentTemplates.length === 0 && (
+                  <span className="block text-xs font-normal text-amber-700">
+                    Templates cannot be selected or sent until approved.
+                  </span>
+                )}
               </label>
             )}
             <div className="mt-5 flex justify-end gap-2">
@@ -3173,7 +3420,10 @@ export default function Invoices() {
               <button
                 type="submit"
                 disabled={
-                  !selectedTemplate ||
+                  !approvedDocumentTemplates.some(
+                    (template) =>
+                      getTemplateName(template) === selectedTemplate,
+                  ) ||
                   Boolean(templateError) ||
                   busyAction === "bulk-whatsapp"
                 }
