@@ -70,6 +70,25 @@ export const fetchInvoicePdfPreview = (pdfUrl) => {
   });
 };
 
+export const fetchInvoiceDeliveryPdf = (pdfUrl) => {
+  if (typeof pdfUrl !== "string" || !pdfUrl.trim()) {
+    throw new Error("Invalid sent invoice PDF URL");
+  }
+
+  let resolvedUrl;
+  try {
+    resolvedUrl = new URL(pdfUrl, `${backendBaseUrl}/`);
+  } catch {
+    throw new Error("Invalid sent invoice PDF URL");
+  }
+
+  if (resolvedUrl.origin !== new URL(backendBaseUrl).origin) {
+    throw new Error("Sent invoice PDF must be hosted by the invoice API");
+  }
+
+  return api.get(resolvedUrl.href, { responseType: "blob" });
+};
+
 export const updateInvoiceProfile = (profile) =>
   api.put("/invoices/profile", profile);
 

@@ -27,7 +27,6 @@ import {
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import ecurveLogo from "../assets/logo.png";
-import { backendBaseUrl } from "../../api/axios";
 import "../invoice-print.css";
 import {
   deleteAllInvoices,
@@ -35,6 +34,7 @@ import {
   downloadInvoicePdf,
   emailInvoicePdf,
   fetchInvoiceDashboard,
+  fetchInvoiceDeliveryPdf,
   fetchInvoicePdfPreview,
   fetchInvoiceProfile,
   fetchInvoiceWhatsappTemplates,
@@ -144,19 +144,7 @@ const formatDateTime = (date) => {
 const getDeliveryDetails = (invoice, channel) =>
   invoice?.delivery?.[channel] || {};
 
-const getDeliveryPdfHref = (url) => {
-  if (typeof url !== "string" || !url.trim()) return "";
-  try {
-    const resolvedUrl = new URL(url, `${backendBaseUrl}/`);
-    return ["http:", "https:"].includes(resolvedUrl.protocol)
-      ? resolvedUrl.href
-      : "";
-  } catch {
-    return "";
-  }
-};
-
-const DeliveryDetails = ({ invoice, channel }) => {
+const DeliveryDetails = ({ invoice, channel, onOpenPdf, busyAction }) => {
   const details = getDeliveryDetails(invoice, channel);
   const recipient =
     details.recipient || details.to || details.email || details.phone;
@@ -175,9 +163,10 @@ const DeliveryDetails = ({ invoice, channel }) => {
     details.fileUrl ||
     details.link ||
     details.pdf?.url;
-  const pdfHref = getDeliveryPdfHref(pdfUrl);
+  const pdfActionId = `sent-pdf-${getInvoiceId(invoice) || getInvoiceNumber(invoice)}-${channel}`;
+  const openingPdf = busyAction === pdfActionId;
 
-  if (!recipient && !sentAt && !pdfName && !pdfHref) return null;
+  if (!recipient && !sentAt && !pdfName && !pdfUrl) return null;
 
   return (
     <div className="mt-1 space-y-0.5 text-[10px] leading-relaxed text-slate-500">
@@ -186,18 +175,21 @@ const DeliveryDetails = ({ invoice, channel }) => {
       </p>
       {recipient && <p className="break-all">To: {recipient}</p>}
       {sentAt && <p>Sent: {formatDateTime(sentAt)}</p>}
-      {(pdfName || pdfHref) && (
+      {(pdfName || pdfUrl) && (
         <p className="break-all">
           PDF:{" "}
-          {pdfHref ? (
-            <a
-              href={pdfHref}
-              target="_blank"
-              rel="noreferrer"
-              className="font-medium text-cyan-700 underline decoration-cyan-300 underline-offset-2 hover:text-cyan-900"
+          {pdfUrl ? (
+            <button
+              type="button"
+              onClick={() => onOpenPdf(pdfUrl, invoice, channel)}
+              disabled={openingPdf}
+              className="inline-flex items-center gap-1 font-medium text-cyan-700 underline decoration-cyan-300 underline-offset-2 hover:text-cyan-900 disabled:opacity-50"
             >
+              {openingPdf && (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              )}
               {pdfName || "View sent PDF"}
-            </a>
+            </button>
           ) : (
             pdfName
           )}
@@ -977,6 +969,35 @@ export default function Invoices() {
         });
       },
       "Invoice PDF preview opened.",
+    );
+  };
+
+  const handleOpenDeliveryPdf = (pdfUrl, invoice, channel) => {
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      setNotice({
+        type: "error",
+        text: "Please allow pop-ups to preview the sent PDF.",
+      });
+      return;
+    }
+
+    const actionId = `sent-pdf-${getInvoiceId(invoice) || getInvoiceNumber(invoice)}-${channel}`;
+    return runAction(
+      actionId,
+      async () => {
+        try {
+          const response = await fetchInvoiceDeliveryPdf(pdfUrl);
+          const blob = new Blob([response], { type: "application/pdf" });
+          const blobUrl = URL.createObjectURL(blob);
+          tab.location.href = blobUrl;
+          window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+        } catch (error) {
+          tab.close();
+          throw error;
+        }
+      },
+      "Sent PDF opened.",
     );
   };
 
@@ -2300,10 +2321,14 @@ export default function Invoices() {
                                     <DeliveryDetails
                                       invoice={invoice}
                                       channel="email"
+                                      onOpenPdf={handleOpenDeliveryPdf}
+                                      busyAction={busyAction}
                                     />
                                     <DeliveryDetails
                                       invoice={invoice}
                                       channel="whatsapp"
+                                      onOpenPdf={handleOpenDeliveryPdf}
+                                      busyAction={busyAction}
                                     />
                                   </div>
                                 </div>
@@ -2689,10 +2714,14 @@ export default function Invoices() {
                                                 <DeliveryDetails
                                                   invoice={invoice}
                                                   channel="email"
+                                                  onOpenPdf={handleOpenDeliveryPdf}
+                                                  busyAction={busyAction}
                                                 />
                                                 <DeliveryDetails
                                                   invoice={invoice}
                                                   channel="whatsapp"
+                                                  onOpenPdf={handleOpenDeliveryPdf}
+                                                  busyAction={busyAction}
                                                 />
                                               </div>
                                             </div>
