@@ -11,7 +11,7 @@ const Invoices = lazy(() => import("./pages/Invoices"));
 
 function App() {
   return (
-    <BrowserRouter basename="/aiagent">
+    <BrowserRouter>
       <Routes>
         <Route path="/" element={<Login />} />
         <Route path="/login" element={<Login />} />
