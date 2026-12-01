@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Mail,
@@ -73,8 +73,8 @@ export default function Login() {
     setShowModal(false);
     try {
       navigate("/dashboard");
-    } catch (err) {
-      window.location.href = "/dashboard";
+    } catch {
+      window.location.href = `${import.meta.env.BASE_URL}dashboard`;
     }
   };
 
